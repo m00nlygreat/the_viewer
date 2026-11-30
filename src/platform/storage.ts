@@ -167,7 +167,7 @@ export async function saveDocumentMode(id: string, mode: 'view' | 'source'): Pro
   await tx.done
 }
 
-export async function replaceWorkspace(next: PersistedFolderWorkspace | null, recoveryEnabled: boolean): Promise<void> {
+export async function replaceWorkspace(next: PersistedFolderWorkspace | null, recoveryEnabled: boolean, preserveDocumentIds: readonly string[] = []): Promise<void> {
   const db = await getDatabase()
   const tx = db.transaction(['documents', 'documentPayloads', 'documentBlobs', 'settings', 'csvSessions', 'csvViewSelections'], 'readwrite')
   const documents = tx.objectStore('documents')
@@ -176,13 +176,29 @@ export async function replaceWorkspace(next: PersistedFolderWorkspace | null, re
   const settings = tx.objectStore('settings')
   const sessions = tx.objectStore('csvSessions')
   const selections = tx.objectStore('csvViewSelections')
-  await documents.clear()
-  await payloads.clear()
-  await blobs.clear()
-  await sessions.clear()
-  await selections.clear()
-  documentBlobSignatures.clear()
-  await settings.delete('documentModes')
+  const retainedIds = recoveryEnabled ? new Set(preserveDocumentIds) : new Set<string>()
+  if (retainedIds.size) {
+    for (const id of await documents.getAllKeys()) if (!retainedIds.has(id)) await documents.delete(id)
+    for (const id of await payloads.getAllKeys()) if (!retainedIds.has(id)) await payloads.delete(id)
+    for (const id of await blobs.getAllKeys()) if (!retainedIds.has(id)) await blobs.delete(id)
+    for (const id of await sessions.getAllKeys()) if (!retainedIds.has(id)) await sessions.delete(id)
+    for (const id of await selections.getAllKeys()) if (!retainedIds.has(id)) await selections.delete(id)
+    const modeRecord = await settings.get('documentModes')
+    if (isRecord(modeRecord?.value)) {
+      const modes = Object.fromEntries(Object.entries(modeRecord.value).filter(([id]) => retainedIds.has(id)))
+      if (Object.keys(modes).length) await settings.put({ key: 'documentModes', value: modes })
+      else await settings.delete('documentModes')
+    }
+    for (const id of documentBlobSignatures.keys()) if (!retainedIds.has(id)) documentBlobSignatures.delete(id)
+  } else {
+    await documents.clear()
+    await payloads.clear()
+    await blobs.clear()
+    await sessions.clear()
+    await selections.clear()
+    documentBlobSignatures.clear()
+    await settings.delete('documentModes')
+  }
   if (recoveryEnabled && next) await settings.put({ key: 'workspace', value: next })
   else await settings.delete('workspace')
   await tx.done

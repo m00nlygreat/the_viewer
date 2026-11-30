@@ -2,6 +2,7 @@ import { ensureAutoOpenRules } from './autoOpen'
 import { assertTicketAvailable, commitTicket, purgeExpiredTickets, readCompletedTicket, readTicket, RelayStoreError, type CompletedRelayTicket, type RelayTicket } from './relayStore'
 import { bytesToBase64, isRelayMessage, isSupportedProtocolVersion, isTicketId, isTrustedPwaSender, PORT_NAME, PROTOCOL_VERSION, CHUNK_BYTES, type RelayErrorCode } from '../relay/protocol'
 import { isSourceUrl } from '../../domain/sourceLocation'
+import { PWA_URL } from './pwaUrl'
 
 const MENU_ID = 'open-with-the-viewer'
 const CLEANUP_ALARM = 'the-viewer-relay-expiry-cleanup'
@@ -33,7 +34,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 })
 
 chrome.action.onClicked.addListener(() => {
-  void chrome.tabs.create({ url: chrome.runtime.getURL('extension.html') })
+  void chrome.tabs.create({ url: PWA_URL })
 })
 
 chrome.contextMenus.onClicked.addListener((info) => {

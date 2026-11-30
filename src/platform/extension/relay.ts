@@ -5,8 +5,8 @@ import { createTicket, readTicket, RelayStoreError } from './relayStore'
 import { isTicketId, SNAPSHOT_MIME, type RelayKind, type RelaySource } from '../relay/protocol'
 import { getFormat } from '../fileTypes'
 import { isAutoOpenTokenValid, isLocalFileAccessAllowed, openExtensionDetails } from './autoOpen'
+import { PWA_URL } from './pwaUrl'
 
-const PWA_URL = 'https://m00nlygreat.github.io/the_viewer/'
 const root = document.querySelector<HTMLElement>('#relay-root')!
 const migrationKey = 'legacy-migration-state'
 const currentTabPromise = chrome.tabs.getCurrent()

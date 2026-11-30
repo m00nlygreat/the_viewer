@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { CommandMenu, type CommandItem } from '../components/CommandMenu'
 import { SettingsDialog } from '../components/SettingsDialog'
+import { ChromeExtensionInstallDialog } from '../components/ChromeExtensionInstallDialog'
 import { useFocusTrap } from '../components/useFocusTrap'
 import { ViewerZoom } from '../components/ViewerZoom'
 import { FeatureLoadBoundary } from '../components/FeatureLoadBoundary'
@@ -42,6 +43,7 @@ import { clearAllData, clearDocuments, clearWorkspace, completeShareTicketFile, 
 import { DocumentWriteQueue } from '../platform/documentWriteQueue'
 import { FilePicker, type FilePickerHandle } from '../platform/FilePicker'
 import type { PickedFile } from '../platform/fileTypes'
+import { isChromeExtensionCheckSupported, isTheViewerExtensionInstalled } from '../platform/chromeExtension'
 import { downloadLocalBlob, downloadLocalFile, readClipboardText, readDroppedItems, readPickedFileBytes, receiveLaunchedFiles, saveLocalFile, shareLocalBlob, shareLocalFile, supportsFileHandlePicker } from '../platform/browserFiles'
 import { commitExtensionFile, parseRelayRoute, receiveExtensionFile, RelayTransferError, restoreLegacySnapshot, type ReceivedExtensionFile, type RelayRoute } from '../platform/pwa/extensionRelay'
 import { continueWithoutRuntimeAssetGroup, ensureRuntimeAssetGroup, getRuntimeAssetProgress, retryRuntimeAssetGroup, subscribeRuntimeAssetProgress } from '../platform/pwa/runtimeAssets'
@@ -118,6 +120,8 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [showCommand, setShowCommand] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [showExtensionInstall, setShowExtensionInstall] = useState(false)
+  const [extensionInstallRequired, setExtensionInstallRequired] = useState<boolean | null>(null)
   const [showPaste, setShowPaste] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [pasteFormat, setPasteFormat] = useState<Format>('md')
@@ -132,6 +136,33 @@ export function App() {
   const [relayError, setRelayError] = useState('')
   const inputRef = useRef<FilePickerHandle>(null)
   const folderInputRef = useRef<FolderPickerHandle>(null)
+
+  const canCheckChromeExtension = isChromeExtensionCheckSupported()
+  useEffect(() => {
+    if (!canCheckChromeExtension) {
+      setExtensionInstallRequired(null)
+      return
+    }
+    let active = true
+    let checkId = 0
+    const checkExtension = async () => {
+      const currentCheckId = ++checkId
+      setExtensionInstallRequired(null)
+      const installed = await isTheViewerExtensionInstalled()
+      if (active && currentCheckId === checkId) setExtensionInstallRequired(!installed)
+    }
+    const checkOnReturn = () => {
+      if (document.visibilityState === 'visible') void checkExtension()
+    }
+    void checkExtension()
+    document.addEventListener('visibilitychange', checkOnReturn)
+    window.addEventListener('focus', checkOnReturn)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', checkOnReturn)
+      window.removeEventListener('focus', checkOnReturn)
+    }
+  }, [canCheckChromeExtension])
   const documentController = useRef(new DocumentController())
   const sourceParseTimers = useRef(new Map<string, { revision: number; timer: number }>())
   const sourceRequestTokens = useRef(new Map<string, number>())
@@ -1202,31 +1233,48 @@ export function App() {
     }
     await recoveryWriteQueue.current.flush()
     const persistedFolder = folder ? { schemaVersion: 1 as const, folder, ...(source?.kind === 'handle' ? { rootHandle: source.root } : {}) } : null
-    await replaceWorkspace(persistedFolder, recoveryEnabledRef.current)
+    const retainedDocuments = documentStore.getAll().filter((document) => !document.folderRef)
+    const removedDocuments = documentStore.getAll().filter((document) => Boolean(document.folderRef))
+    const retainedCsvDocuments = fileBackedCsvDocumentsRef.current.filter((document) => !document.folderRef)
+    const removedCsvDocuments = fileBackedCsvDocumentsRef.current.filter((document) => Boolean(document.folderRef))
+    const retainedIds = [...retainedDocuments.map((document) => document.id), ...retainedCsvDocuments.map((document) => document.id)]
+    const retainedOrder = [
+      ...retainedDocuments.map(({ id, openedAt }) => ({ id, openedAt })),
+      ...retainedCsvDocuments.map(({ id, openedAt }) => ({ id, openedAt }))
+    ].sort((left, right) => right.openedAt - left.openedAt)
+    if (recoveryEnabledRef.current) {
+      for (const document of retainedDocuments) {
+        if (document.payloadLoaded !== false && canPersistRecovery(document)) await saveDocument(document)
+      }
+    }
+    await replaceWorkspace(persistedFolder, recoveryEnabledRef.current, retainedIds)
     setRecoveryIssues([])
 
-    const oldIds = [...documentStore.getAll().map((item) => item.id), ...fileBackedCsvDocumentsRef.current.map((item) => item.id)]
-    documentStore.clear()
-    clearCsvFileSources()
-    setFileBackedCsvDocuments([])
+    const removedIds = [...removedDocuments.map((document) => document.id), ...removedCsvDocuments.map((document) => document.id)]
+    documentStore.replaceAll(retainedDocuments)
+    for (const document of removedCsvDocuments) releaseCsvFileSource(document.id)
+    setFileBackedCsvDocuments(retainedCsvDocuments)
     setPendingFileBackedCsv(null)
-    setActiveId('')
-    setStructuredFormats({})
+    const nextActiveId = retainedIds.includes(activeId) ? activeId : retainedOrder[0]?.id ?? ''
+    setActiveId(nextActiveId)
+    setStructuredFormats((current) => Object.fromEntries(Object.entries(current).filter(([id]) => retainedIds.includes(id))))
     setShowCommand(false)
-    for (const timer of recoveryTimers.current.values()) window.clearTimeout(timer)
-    recoveryTimers.current.clear()
-    for (const scheduled of sourceParseTimers.current.values()) window.clearTimeout(scheduled.timer)
-    sourceParseTimers.current.clear()
-    sourceRequestTokens.current.clear()
-    pendingSerializations.current.clear()
-    documentController.current.clearHistory()
-    recoveryObservedDocuments.current.clear()
+    for (const id of removedIds) {
+      const recoveryTimer = recoveryTimers.current.get(id)
+      if (recoveryTimer !== undefined) { window.clearTimeout(recoveryTimer); recoveryTimers.current.delete(id) }
+      const scheduled = sourceParseTimers.current.get(id)
+      if (scheduled) { window.clearTimeout(scheduled.timer); sourceParseTimers.current.delete(id) }
+      sourceRequestTokens.current.delete(id)
+      pendingSerializations.current.delete(id)
+      recoveryObservedDocuments.current.delete(id)
+      markdownReferenceState.current.clearOwner(id)
+      documentController.current.clearHistory(id)
+    }
     recoveryWasEnabled.current = recoveryEnabledRef.current
-    markdownReferenceState.current.clear()
     workspaceMetadata.current = folder ? { folderId: folder.id, generation: (folderWorkspaceRef.current?.generation ?? 0) + 1, folder, source } : null
-    history.replaceState(null, '', `${location.pathname}${location.search}#/`)
-    window.setTimeout(() => clearDocumentResources(oldIds), 0)
-  }, [documentStore])
+    history.replaceState(null, '', `${location.pathname}${location.search}${nextActiveId ? `#/file/${nextActiveId}` : '#/'}`)
+    window.setTimeout(() => { for (const id of removedIds) disposeDocumentResources(id) }, 0)
+  }, [activeId, documentStore])
 
   const handleTransitionLock = useCallback((locked: boolean) => {
     workspaceOperations.current.setLocked(locked)
@@ -1428,7 +1476,7 @@ export function App() {
       if (command && event.key.toLowerCase() === 's') { event.preventDefault(); void saveCurrent(); return }
       if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); return }
       if (command && event.key.toLowerCase() === 'y') { event.preventDefault(); undo(true); return }
-      if (event.key === 'Escape') { if (showCommand) setShowCommand(false); if (showSettings) setShowSettings(false); if (showPaste) setShowPaste(false); return }
+      if (event.key === 'Escape') { if (showCommand) setShowCommand(false); if (showSettings) setShowSettings(false); if (showExtensionInstall) setShowExtensionInstall(false); if (showPaste) setShowPaste(false); return }
       if (!editingText && activeSummary?.format === 'csv' && event.key === '/') {
         event.preventDefault()
         document.querySelector<HTMLInputElement>('.csv-toolbar input')?.focus()
@@ -1436,7 +1484,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeSummary?.format, changeTheme, theme, showCommand, showSettings, showPaste, pickFiles, saveCurrent, undo])
+  }, [activeSummary?.format, changeTheme, theme, showCommand, showSettings, showExtensionInstall, showPaste, pickFiles, saveCurrent, undo])
 
   useEffect(() => {
     if (!activeId) return
@@ -1494,7 +1542,7 @@ export function App() {
   return <div className="app-shell" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
     <FilePicker ref={inputRef} onFiles={(files, format) => { void openFiles(files, format) }} onError={notify} />
     <FolderPicker ref={folderInputRef} onFolder={(picked) => { void folderWorkspace.acceptPickedFolder(picked) }} onCancel={() => { if (folderWorkspace.phase === 'picking') folderWorkspace.cancelTransition(); else folderWorkspace.cancelReconnect() }} onError={(message) => { if (folderWorkspace.phase === 'picking') folderWorkspace.cancelTransition(); else folderWorkspace.cancelReconnect(); notify(message, 'error') }} />
-    <WorkspaceSidebar documents={workspaceDocuments} activeId={activeId} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} onPickFiles={pickFiles} onOpenCommands={openSidebarCommands} onSelectDocument={switchTab} onCloseDocument={closeSidebarDocument} onOpenSettings={openSidebarSettings} folder={folderWorkspace.folder} folderTree={folderTreeProps} folderPickingAvailable={folderPickingAvailable} onOpenFolder={openFolderPicker} onCloseFolder={closeFolderWorkspace} />
+    <WorkspaceSidebar documents={workspaceDocuments} activeId={activeId} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} onPickFiles={pickFiles} onOpenCommands={openSidebarCommands} onSelectDocument={switchTab} onCloseDocument={closeSidebarDocument} onOpenSettings={openSidebarSettings} showExtensionInstall={canCheckChromeExtension && extensionInstallRequired === true} onOpenExtensionInstall={() => { if (!workspaceOperations.current.locked) setShowExtensionInstall(true) }} folder={folderWorkspace.folder} folderTree={folderTreeProps} folderPickingAvailable={folderPickingAvailable} onOpenFolder={openFolderPicker} onCloseFolder={closeFolderWorkspace} />
 
     <main className="main-column">
       <DocumentHeader document={activeWorkspaceDocument} csvWorkspace={activeCsvWorkspace} theme={resolvedTheme} canShare={'share' in navigator && (activeFileBackedCsv ? activeFileBackedCsv.capabilities.canShare : activeDocument?.contentKind !== 'unsupported')} saveLabel={saveLabel} onModeChange={setMode} onThemeChange={changeTheme} onUndo={() => undo()} onRedo={() => undo(true)} onSave={() => { void saveCurrent() }} onShare={() => { void shareCurrent() }} onClose={() => { if (activeWorkspaceDocument) void closeDocument(activeWorkspaceDocument.id) }} onPickFiles={() => pickFiles()} onOpenCommands={() => { if (!workspaceOperations.current.locked) setShowCommand(true) }} onOpenSettings={() => { if (!workspaceOperations.current.locked) setShowSettings(true) }} onBrowseFolder={() => { if (!folderPickingAvailable) return; if (folderWorkspace.folder) setShowFolderDrawer(true); else openFolderPicker() }} />
@@ -1540,6 +1588,7 @@ export function App() {
     </main>
 
     {showCommand && <CommandMenu commands={commands} onClose={closeCommandMenu} />}
+    {showExtensionInstall && <ChromeExtensionInstallDialog onClose={() => setShowExtensionInstall(false)} />}
     {(folderWorkspace.phase === 'confirming' || folderWorkspace.phase === 'saving') && <FolderTransitionDialog phase={folderWorkspace.phase} rows={folderWorkspace.rows} closing={folderWorkspace.isClosing} busyRowId={folderWorkspace.busyRowId} onSaveAll={() => { void folderWorkspace.saveAll() }} onDiscard={() => { void folderWorkspace.discardAndContinue() }} onCancel={folderWorkspace.cancelTransition} onContinue={(row) => { void folderWorkspace.continueSave(row) }} onConfirmDownload={(row) => { void folderWorkspace.confirmDownload(row) }} />}
     {showFolderDrawer && folderWorkspace.folder && drawerTree && <FolderTreeDrawer folder={folderWorkspace.folder} tree={drawerTree} onClose={closeFolderDrawer} />}
     {showSettings && <SettingsDialog theme={theme} onThemeChange={changeTheme} recoveryEnabled={recoveryEnabled} onRecoveryChange={changeRecoveryFromSettings} onClearData={clearDataFromSettings} onClose={closeSettings} onInstall={installFromSettings} canInstall={Boolean(installPrompt)} fileBackedCsvEnabled={fileBackedCsvEnabled} onFileBackedCsvChange={changeDeveloperCsv} onExportCsvBackup={() => { void csvViewStorage.exportBackup().then((backup) => downloadLocalBlob('csv-views.backup.json', new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))).then(() => notify('CSV 보기 설정 백업을 다운로드했습니다.', 'success')).catch((error: unknown) => notify(error instanceof Error ? `CSV 보기 설정 백업 실패: ${error.message}` : 'CSV 보기 설정 백업에 실패했습니다.', 'error')) }} />}

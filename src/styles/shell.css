@@ -90,6 +90,11 @@
 .folder-drawer-content { min-height: 0; flex: 1; overflow: auto; }
 .mobile-folder-browse { display: none; }
 .sidebar-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.sidebar-extension-install { width: 100%; min-height: 30px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 6px; color: var(--text-secondary); background: transparent; text-align: left; font-size: 12px; }
+.sidebar-extension-install:hover { background: var(--selected); }
+.sidebar-extension-install > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar.has-extension-install .sidebar-extension-install { margin-top: auto; }
+.sidebar.has-extension-install .sidebar-bottom { margin-top: 0; }
 .sidebar-settings { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: 6px; color: var(--text-secondary); background: transparent; text-align: left; font-size: 13px; }
 .sidebar-settings:hover { background: var(--selected); }
 .sidebar-version { margin-left: auto; color: var(--text-weak); font: 12px var(--font-mono); }
@@ -98,6 +103,8 @@
 .sidebar.collapsed .sidebar-brand img, .sidebar.collapsed .sidebar-brand > span { display: none; }
 .sidebar.collapsed .sidebar-toggle { margin: 0; }
 .sidebar.collapsed .sidebar-open, .sidebar.collapsed .sidebar-folder-open, .sidebar.collapsed .sidebar-command, .sidebar.collapsed .sidebar-section-divider, .sidebar.collapsed .sidebar-bottom { display: none; }
+.sidebar.collapsed .sidebar-extension-install { width: 100%; min-width: 0; padding: 0; justify-content: center; }
+.sidebar.collapsed .sidebar-extension-install > span { display: none; }
 .sidebar.collapsed .document-nav-folder { display: none; }
 .sidebar.collapsed .document-nav:not(.document-nav-folder) { min-height: 0; flex: 1; gap: 3px; }
 .sidebar.collapsed .document-nav-row { justify-content: center; }
@@ -211,6 +218,11 @@ kbd { min-height: 18px; padding: 1px 5px; display: inline-flex; align-items: cen
 .command-no-results { padding: 24px 12px; color: var(--text-muted); text-align: center; font-size: 13px; }
 
 .settings-dialog, .paste-dialog { width: min(520px, 100%); max-height: min(690px, calc(100dvh - 36px)); overflow: auto; border: 1px solid var(--button-line); border-radius: 10px; background: var(--panel-raised); box-shadow: var(--shadow); }
+.chrome-extension-dialog { width: min(500px, 100%); }
+.chrome-extension-benefits { margin: 0; padding-left: 20px; display: grid; gap: 11px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.chrome-extension-benefits li::marker { color: var(--accent); }
+.chrome-extension-local-note { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.55; }
+.chrome-extension-actions { padding-bottom: 18px; }
 .dialog-header { padding: 19px 20px 15px; display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .dialog-header h2 { margin: 0; color: var(--text-strong); font-size: 18px; font-weight: 530; }
 .dialog-header p { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; }
