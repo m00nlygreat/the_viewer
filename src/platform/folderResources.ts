@@ -1,5 +1,5 @@
 import { assertInputFileSize } from '../domain/inputPolicy'
-import { readFolderFile, type FolderSource } from './folderAccess'
+import { folderReadExpiredError, readFolderFile, type FolderSource } from './folderAccess'
 import type { FolderPath } from '../domain/workspace'
 
 interface ResourceEntry { url: string; refs: number }
@@ -15,7 +15,7 @@ export class FolderResourceManager {
   setGeneration(generation: number): void { this.releaseAll(); this.generation = generation }
 
   async acquire(source: FolderSource, generation: number, path: FolderPath, signal: AbortSignal): Promise<{ url: string; release: () => void }> {
-    if (generation !== this.generation) throw new DOMException('폴더 자원이 만료되었습니다.', 'AbortError')
+    if (generation !== this.generation) throw folderReadExpiredError()
     if (signal.aborted) throw new DOMException('이미지 요청이 취소되었습니다.', 'AbortError')
     const key = `${generation}:${path}`
     const existing = this.resources.get(key)
@@ -37,7 +37,7 @@ export class FolderResourceManager {
       const url = await waitForRequest(pending.promise, signal)
       this.assertCurrent(generation, signal)
       const resource = this.resources.get(key)
-      if (!resource || resource.url !== url) throw new DOMException('폴더 자원이 만료되었습니다.', 'AbortError')
+      if (!resource || resource.url !== url) throw folderReadExpiredError()
       resource.refs += 1
       return { url: resource.url, release: () => this.release(key) }
     } finally {
@@ -77,7 +77,8 @@ export class FolderResourceManager {
   }
 
   private assertCurrent(generation: number, signal: AbortSignal): void {
-    if (generation !== this.generation || signal.aborted) throw new DOMException('폴더 자원이 만료되었습니다.', 'AbortError')
+    if (generation !== this.generation) throw folderReadExpiredError()
+    if (signal.aborted) throw new DOMException('이미지 요청이 취소되었습니다.', 'AbortError')
   }
 
   private release(key: string): void {

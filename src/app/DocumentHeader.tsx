@@ -52,11 +52,11 @@ export function DocumentHeader(props: HeaderProps) {
         <button className="mobile-folder-browse icon-button" aria-label="폴더 탐색" title="폴더 탐색" onClick={onBrowseFolder}><FolderOpen size={16} /></button>
         {(canUndo || readOnlyCsv) && <button className="icon-button desktop-only" aria-label="실행 취소" title={readOnlyCsv ? '파일 기반 CSV는 실행 취소를 지원하지 않습니다' : '실행 취소'} disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>}
         {(canUndo || readOnlyCsv) && <button className="icon-button desktop-only" aria-label="다시 실행" title={readOnlyCsv ? '파일 기반 CSV는 다시 실행을 지원하지 않습니다' : '다시 실행'} disabled={!canUndo} onClick={onRedo}><Redo2 size={15} /></button>}
+        {!canvas && !unsupported && <button className="primary-button export-button" aria-label={saveLabel} onClick={onSave}>{saveLabel === '저장' ? <Save size={14} /> : <Download size={14} />}<span>{saveLabel}</span><ChevronDown size={12} /></button>}
         {(canUndo || readOnlyCsv) && <div className="topbar-divider desktop-only" />}
         {csvWorkspace ? <div id="csv-view-tabs-desktop-slot" className="topbar-csv-tabs-slot" /> : !unsupported && !plainText && <DocumentModeTabs canvas={canvas} document={document} placement="desktop" onModeChange={onModeChange} />}
         {readOnlyCsv && <span className="csv-readonly-pill" title="파일 기반 CSV는 조회 전용이며 데이터 수정·Undo·원본 덮어쓰기를 지원하지 않습니다">읽기 전용 · {formatBytes(document.size)}</span>}
         <button className="icon-button theme-toggle" aria-label={`현재 ${theme === 'dark' ? '다크' : '라이트'} 테마; 테마 변경`} title="테마 전환" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button>
-        {!canvas && !unsupported && <button className="primary-button export-button" onClick={onSave}>{saveLabel === '저장' ? <Save size={14} /> : <Download size={14} />}<span>{saveLabel}</span><ChevronDown size={12} /></button>}
         {canShare && !unsupported && <button className="icon-button desktop-only" aria-label="시스템 공유" title="시스템 공유" onClick={onShare}><Share2 size={15} /></button>}
         <button className="icon-button close-current" aria-label="현재 파일 닫기" onClick={onClose}><LogOut size={15} /></button>
       </> : <>
@@ -84,10 +84,10 @@ export function DocumentActionBar({ document, canvas, saveLabel, onModeChange, o
   const canUndo = !canvas && ('capabilities' in document ? document.capabilities.canUndo : true)
   const readOnlyCsv = 'storageKind' in document && document.storageKind === 'file-csv'
   return <nav className="mobile-action-bar" aria-label="문서 동작">
-    {document.format !== 'csv' && (!('contentKind' in document) || document.contentKind !== 'plain-text') && <DocumentModeTabs canvas={canvas} document={document} placement="mobile" onModeChange={onModeChange} />}
     {(canUndo || readOnlyCsv) && <button className="secondary-button mobile-history" aria-label="실행 취소" title={readOnlyCsv ? '파일 기반 CSV는 실행 취소를 지원하지 않습니다' : undefined} disabled={!canUndo} onClick={onUndo}><Undo2 size={17} /></button>}
     {(canUndo || readOnlyCsv) && <button className="secondary-button mobile-history" aria-label="다시 실행" title={readOnlyCsv ? '파일 기반 CSV는 다시 실행을 지원하지 않습니다' : undefined} disabled={!canUndo} onClick={onRedo}><Redo2 size={17} /></button>}
-    {!canvas && <button className="primary-button mobile-export" onClick={onSave}>{saveLabel === '저장' ? <Save size={15} /> : <Download size={15} />} {saveLabel}</button>}
+    {!canvas && <button className="primary-button mobile-export" aria-label={saveLabel} title={saveLabel} onClick={onSave}>{saveLabel === '저장' ? <Save size={15} /> : <Download size={15} />}<span>{saveLabel}</span></button>}
+    {document.format !== 'csv' && (!('contentKind' in document) || document.contentKind !== 'plain-text') && <DocumentModeTabs canvas={canvas} document={document} placement="mobile" onModeChange={onModeChange} />}
   </nav>
 }
 

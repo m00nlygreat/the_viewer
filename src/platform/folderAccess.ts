@@ -6,6 +6,10 @@ export type FolderSource =
 
 export interface PickedFolder { workspace: FolderWorkspace; source: FolderSource }
 
+export function folderReadExpiredError(): DOMException {
+  return new DOMException('폴더 읽기 권한이 만료되었습니다.', 'AbortError')
+}
+
 export function supportsDirectoryPicker(): boolean { return typeof window.showDirectoryPicker === 'function' }
 export function supportsFolderInput(): boolean { return typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input') }
 

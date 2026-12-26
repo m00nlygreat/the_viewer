@@ -17,7 +17,7 @@ import { WorkspaceOperationCoordinator } from './workspaceOperationCoordinator'
 import { safeDisplayFileName } from './displayName'
 import { WorkspaceSidebar } from './WorkspaceSidebar'
 import { FolderPicker, type FolderPickerHandle } from '../platform/FolderPicker'
-import { supportsDirectoryPicker, supportsFolderInput, listFolderChildren, resolveFolderMembership, type FolderSource } from '../platform/folderAccess'
+import { folderReadExpiredError, supportsDirectoryPicker, supportsFolderInput, listFolderChildren, resolveFolderMembership, type FolderSource } from '../platform/folderAccess'
 import { FolderTransitionDialog } from './FolderTransitionDialog'
 import { FolderAssetPreview } from './FolderAssetPreview'
 import { UnsupportedFilePage } from './UnsupportedFilePage'
@@ -1366,7 +1366,7 @@ export function App() {
     },
     acquireImage: (path, generation, signal) => {
       const current = folderWorkspaceRef.current
-      if (!current?.source || current.generation !== generation) return Promise.reject(new DOMException('폴더 이미지 자원이 만료되었습니다.', 'AbortError'))
+      if (!current?.source || current.generation !== generation) return Promise.reject(folderReadExpiredError())
       return folderResources.current.acquire(current.source, generation, path, signal)
     },
     openFile: (path) => { void folderWorkspaceRef.current?.openPath(path) },

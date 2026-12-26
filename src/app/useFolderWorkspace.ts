@@ -5,7 +5,7 @@ import { getFormat } from '../domain/fileFormats'
 import { assertInputFileSize, maxInputFileBytes } from '../domain/inputPolicy'
 import { parseLocalReference, resolveFolderPath, type MarkdownReferenceSyntax } from '../domain/folderPaths'
 import { folderDocumentKey, type FolderEntry, type FolderPath, type FolderWorkspace } from '../domain/workspace'
-import { listFolderChildren, readFolderFile, type FolderSource, type PickedFolder } from '../platform/folderAccess'
+import { folderReadExpiredError, listFolderChildren, readFolderFile, type FolderSource, type PickedFolder } from '../platform/folderAccess'
 import { downloadLocalBlob } from '../platform/browserFiles'
 import type { FileBackedCsvDocument, ViewerDocument } from '../domain/types'
 import type { DocumentSaveResult, DocumentSaveService } from './documentSave'
@@ -777,7 +777,7 @@ export function useFolderWorkspace(options: Options) {
 
 function assertCurrentReference(generation: number, currentGeneration: number, signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('참조가 취소되었습니다.', 'AbortError')
-  if (generation !== currentGeneration) throw new DOMException('참조가 만료되었습니다.', 'AbortError')
+  if (generation !== currentGeneration) throw folderReadExpiredError()
 }
 
 function rowFromResult(row: TransitionRow, result: DocumentSaveResult): TransitionRow {

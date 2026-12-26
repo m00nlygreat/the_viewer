@@ -71,7 +71,7 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   const displayPath = resolutionPath
     ? resolutionPath + (fragment ? '#' + fragment : '')
     : reference.target + (reference.fragment ? '#' + reference.fragment : '')
-  const framed = isEmbed && (documentEmbed || resolution?.status === 'markdown' || resolution?.status === 'error' || !!imageError)
+  const collapsible = isEmbed && (resolution?.status === 'markdown' || (documentEmbed && resolution?.status !== 'image' && resolution?.status !== 'file'))
   const referenceError = resolution?.status === 'error' && <EmbedError path={displayPath} message={resolution.message}>
     {resolution.choices?.map((path) => <button key={path} type="button" onClick={() => context.services?.openFile(path)}>{path}</button>)}
   </EmbedError>
@@ -172,13 +172,9 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
 
   if (isFileLink) return <span className="local-reference-open"><button ref={toggleButton} type="button" className="local-reference-link" aria-label={`${label} 파일 열기`} title={reference.target} disabled={openRequested} onMouseDown={(event) => event.preventDefault()} onClick={openLinkedFile}>{label}</button>{openRequested && <span className="local-reference-loading" role="status">파일을 찾는 중…</span>}{referenceError}</span>
 
-  if (!expanded) {
-    if (framed) return <div className="local-reference-markdown-embed local-reference-markdown-embed-collapsed" onDoubleClick={onEditSource ? editSource : undefined}><button ref={toggleButton} type="button" className="local-reference-embed-toggle" aria-expanded="false" aria-label={`${embedFileName} 펼치기`} aria-keyshortcuts={onEditSource ? 'Shift+Enter F2' : undefined} title={onEditSource ? `${reference.target} · 두 번 클릭 또는 Shift+Enter로 현재 문서 원문 편집` : reference.target} onKeyDown={editSourceFromKeyboard} onMouseDown={(event) => event.preventDefault()} onClick={toggle}><span className="local-reference-embed-filename">{embedFileName}</span></button></div>
-    return <button ref={toggleButton} type="button" className="local-reference-link" aria-expanded="false" aria-label={`${label} · ${reference.target} 펼치기`} title={reference.target} onMouseDown={(event) => event.preventDefault()} onClick={toggle}>{label}</button>
-  }
-
   let body: React.ReactNode
-  if (cycle) body = <EmbedError path={displayPath} message="순환 임베드입니다." />
+  if (collapsible && !expanded) body = null
+  else if (cycle) body = <EmbedError path={displayPath} message="순환 임베드입니다." />
   else if (context.depth >= 8) body = <EmbedError path={displayPath} message="임베드 깊이 제한에 도달했습니다." />
   else if (!resolution && !context.services) body = <EmbedError path={displayPath} message="임베드된 문서를 보려면 ‘폴더 열기’로 두 파일이 있는 폴더를 여세요." />
   else if (!resolution) body = <p className="local-reference-message" role="status">참조를 읽고 있습니다…</p>
@@ -194,7 +190,17 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   } else if (resolution.status === 'image') body = <p className="local-reference-message">이미지: {resolution.path} <button type="button" className="subtle-button" onClick={() => context.services?.downloadFile(resolution.path)}><Download size={12} /> 다운로드</button></p>
   else body = <div className="local-reference-file"><FileText size={15} /><span><strong>{resolution.name}</strong><small>{resolution.mimeType || '파일'} · {resolution.size.toLocaleString()}바이트</small></span>{resolution.supported && <button type="button" className="secondary-button" onClick={() => context.services?.openFile(resolution.path)}>뷰어에서 열기</button>}<button type="button" className="icon-button" aria-label="다운로드" onClick={() => context.services?.downloadFile(resolution.path)}><Download size={13} /></button></div>
 
-  return <div className={`local-reference-expanded${framed ? ' local-reference-markdown-embed' : ''}`} onDoubleClick={framed && onEditSource ? editSource : undefined}><button ref={toggleButton} type="button" className={framed ? 'local-reference-embed-toggle' : 'local-reference-collapse'} aria-expanded="true" aria-label={`${framed ? embedFileName : label} 접기`} aria-keyshortcuts={framed && onEditSource ? 'Shift+Enter F2' : undefined} title={framed && onEditSource ? `${reference.target} · 두 번 클릭 또는 Shift+Enter로 현재 문서 원문 편집` : framed ? reference.target : `${label} 접기`} onKeyDown={editSourceFromKeyboard} onMouseDown={(event) => event.preventDefault()} onClick={toggle}>{framed ? <span className="local-reference-embed-filename">{embedFileName}</span> : `${label} 접기`}</button><div className="local-reference-body">{body}</div></div>
+  if (!collapsible) return <div className="local-reference-static-embed">{body}</div>
+  return <div className={`local-reference-markdown-embed ${expanded ? 'local-reference-expanded' : 'local-reference-markdown-embed-collapsed'}`}
+    onDoubleClick={onEditSource ? editSource : undefined}>
+    <button ref={toggleButton} type="button" className="local-reference-embed-toggle" aria-expanded={expanded}
+      aria-label={`${embedFileName} ${expanded ? '접기' : '펼치기'}`} aria-keyshortcuts={onEditSource ? 'Shift+Enter F2' : undefined}
+      title={onEditSource ? `${reference.target} · 두 번 클릭 또는 Shift+Enter로 현재 문서 원문 편집` : reference.target}
+      onKeyDown={editSourceFromKeyboard} onMouseDown={(event) => event.preventDefault()} onClick={toggle}>
+      <span className="local-reference-embed-filename">{embedFileName}</span>
+    </button>
+    {expanded && <div className="local-reference-body">{body}</div>}
+  </div>
 }
 
 function markdownEmbedFileName(reference: MarkdownReference, resolution: MarkdownReferenceResolution | null): string {

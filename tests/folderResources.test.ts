@@ -30,7 +30,7 @@ describe('folder image resources', () => {
     manager.setGeneration(3)
     const signal = new AbortController().signal
     const stale: FolderSource = { kind: 'input', files: new Map([['map.png', new File(['text'], 'map.png', { type: 'image/png' })]]) }
-    await expect(manager.acquire(stale, 2, 'map.png', signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(manager.acquire(stale, 2, 'map.png', signal)).rejects.toMatchObject({ name: 'AbortError', message: '폴더 읽기 권한이 만료되었습니다.' })
     await expect(manager.acquire(stale, 3, 'map.png', signal)).rejects.toThrow('실제 파일 형식')
   })
 
