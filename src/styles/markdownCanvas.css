@@ -13,6 +13,14 @@
 .md-canvas-bar nav > :last-child, .md-canvas-bar nav > :last-child button, .md-canvas article > header .md-canvas-enter { color: var(--accent); }
 .md-canvas-bar button:hover, .md-canvas article > header button:hover { background: var(--control-active); }
 .md-canvas-scale { width: 48px; font-variant-numeric: tabular-nums; }
+.md-canvas-fit {
+  flex: none; display: flex; align-items: center; gap: 2px; padding: 2px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--control); color: var(--text-muted);
+}
+.md-canvas-fit svg { box-sizing: content-box; padding: 5px 6px; border-radius: 4px; }
+.md-canvas-fit[data-fit="width"] svg:first-child, .md-canvas-fit[data-fit="all"] svg:last-child {
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+}
 .md-canvas-viewport {
   flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: grab;
   background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 16%, transparent) 1px, transparent 1px);

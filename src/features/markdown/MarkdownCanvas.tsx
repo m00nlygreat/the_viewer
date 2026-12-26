@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react'
-import { ChevronRight, Copy, GripVertical, Maximize, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ChevronRight, Copy, GripVertical, Maximize, Minus, MoveHorizontal, Plus, RotateCcw } from 'lucide-react'
 import { buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
 import { useCanvasGestures } from './useCanvasGestures'
 import { MarkdownPreview } from './MarkdownPreview'
@@ -15,7 +15,7 @@ interface Props {
   context?: Omit<MarkdownReferenceContext, 'ownerText'>
 }
 
-// Retain only numeric view state across tab switches, never the Markdown text.
+// Retain only layout and fit mode across tab switches, never the Markdown text.
 const layouts = new Map<string, CanvasLayout>()
 
 export function MarkdownCanvas({ documentId, revision, source, context, onCopy }: Props) {
@@ -73,10 +73,13 @@ interface ScopeProps {
 function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, scope }: ScopeProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [layout, updateLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
-  const [fitting, setFitting] = useState(() => !layouts.has(scope))
+  const fitting = layout.fit
   const setLayout = useCallback((next: SetStateAction<CanvasLayout>) => {
-    setFitting(false)
-    updateLayout(next)
+    updateLayout((old) => {
+      const result = typeof next === 'function' ? next(old) : next
+      if (result.zoom === old.zoom && result.left === old.left && result.top === old.top && result.frames === old.frames) return old
+      return { ...result, fit: null }
+    })
   }, [])
   const drag = useRef<{ id: number; x: number; y: number; action: 'move' | 'resize' | 'pan'; card: string; start: CanvasLayout } | null>(null)
   const gridSize = layout.zoom * 24 * Math.max(1, 2 ** Math.ceil(Math.log2(0.5 / layout.zoom)))
@@ -104,8 +107,8 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
     const observer = new ResizeObserver(() => {
       const view = fitCanvas(element.clientWidth, element.clientHeight, Array.from(articles, (card) => ({
         x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight
-      })))
-      if (view) updateLayout((old) => ({ ...old, ...view }))
+      })), fitting)
+      if (view) updateLayout((old) => old.fit === fitting ? { ...old, ...view } : old)
     })
     observer.observe(element)
     for (const article of articles) observer.observe(article)
@@ -168,11 +171,15 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
       <button className="icon-button" aria-label="축소" disabled={layout.zoom <= 0.25} onClick={() => zoom(1 / 1.2)}><Minus size={15} /></button>
       <button className="md-canvas-scale" title="100%로 보기" onClick={() => zoom(1 / layout.zoom)}>{Math.round(layout.zoom * 100)}%</button>
       <button className="icon-button" aria-label="확대" disabled={layout.zoom >= 3} onClick={() => zoom(1.2)}><Plus size={15} /></button>
-      <button className="icon-button" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={() => setFitting(true)}><Maximize size={15} /></button>
-      <button className="icon-button" aria-label="배치 초기화" title="배치 초기화" onClick={() => {
-        updateLayout(initialLayout(cards, viewport.current!.clientWidth))
-        setFitting(true)
-      }}><RotateCcw size={15} /></button>
+      <button className="md-canvas-fit" aria-label="화면에 맞추기" aria-pressed={!!fitting && !!cards.length}
+        aria-description={fitting === 'width' ? '너비 맞춤' : fitting === 'all' ? '전체 맞춤' : '맞춤 해제'}
+        title={fitting === 'width' ? '너비 맞춤 · 클릭하여 전체 맞춤' : fitting === 'all' ? '전체 맞춤 · 클릭하여 너비 맞춤' : '너비 맞춤'}
+        data-fit={cards.length ? fitting : null} disabled={!cards.length}
+        onClick={() => updateLayout((old) => ({ ...old, fit: old.fit === 'width' ? 'all' : 'width' }))}>
+        <MoveHorizontal size={15} /><Maximize size={15} />
+      </button>
+      <button className="icon-button" aria-label="배치 초기화" title="배치 초기화"
+        onClick={() => updateLayout(initialLayout(cards, viewport.current!.clientWidth))}><RotateCcw size={15} /></button>
     </div>
     <div className="md-canvas-viewport" tabIndex={0} ref={viewport} style={{
       backgroundSize: `${gridSize}px ${gridSize}px`,

@@ -55,14 +55,21 @@ describe('read-only markdown canvas', () => {
     expect(fitCanvas(800, 600, [
       { x: -100, y: 50, width: 200, height: 100 },
       { x: 150, y: -100, width: 250, height: 400 }
-    ])).toEqual({ left: -250, top: -200, zoom: 1 })
-    expect(fitCanvas(800, 600, [])).toBeNull()
+    ], 'all')).toEqual({ left: -250, top: -200, zoom: 1 })
+    expect(fitCanvas(800, 600, [], 'all')).toBeNull()
+  })
+
+  it('defaults to width fit with a top margin, then centers the full layout', () => {
+    expect(initialLayout([], 840).fit).toBe('width')
+    const cards = [{ x: -100, y: -50, width: 400, height: 1200 }]
+    expect(fitCanvas(840, 640, cards, 'width')).toEqual({ zoom: 2, left: -220, top: -120 })
+    expect(fitCanvas(840, 640, cards, 'all')).toEqual({ zoom: 0.5, left: -370, top: -45 })
   })
 
   it('fits the entire layout even below the normal zoom range', () => {
-    const view = fitCanvas(440, 640, [{ x: 0, y: 0, width: 4000, height: 1000 }])!
+    const view = fitCanvas(440, 640, [{ x: 0, y: 0, width: 4000, height: 1000 }], 'all')!
     expect(view).toEqual({ left: -20, top: -270, zoom: 0.1 })
-    const layout = { ...view, frames: {} }
+    const layout = { ...initialLayout([], 440), ...view }
     expect(zoomAt(layout, 0.12, 220, 320).zoom).toBe(0.12)
     expect(zoomAt(layout, 0.1, 220, 320)).toEqual(layout)
   })
