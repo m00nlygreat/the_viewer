@@ -31,7 +31,7 @@ export interface PreparedObsidianReferences {
   byToken: ReadonlyMap<string, MarkdownReference>
 }
 
-export function collectMarkdownReferences(source: string): MarkdownReference[] {
+export function collectMarkdownReferences(source: string, definitions = collectDefinitions(source)): MarkdownReference[] {
   const tree = markdownLanguage.parser.parse(source)
   const codeRanges: Array<{ from: number; to: number }> = []
   const markdownNodes: Array<{ name: string; from: number; to: number }> = []
@@ -41,7 +41,6 @@ export function collectMarkdownReferences(source: string): MarkdownReference[] {
   } })
   const frontmatter = detectMarkdownFrontmatter(source)
   const outsideCode = (from: number, to: number) => !codeRanges.some((range) => from < range.to && to > range.from) && !(frontmatter && from < frontmatter.to && to > frontmatter.from)
-  const definitions = collectDefinitions(source)
   const references: MarkdownReference[] = []
 
   for (const node of markdownNodes.sort((left, right) => left.from - right.from || right.to - left.to)) {

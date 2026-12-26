@@ -37,7 +37,22 @@ function renderMarkdownFrontmatter(content: string): string {
   return `<section class="markdown-frontmatter" aria-label="YAML frontmatter"><div class="markdown-frontmatter-label">YAML</div><pre><code class="language-yaml">${markdown.utils.escapeHtml(content)}</code></pre></section>`
 }
 
-export function renderMarkdownMarkup(source: string): string {
+export type MarkdownDefinitions = Record<string, { href: string; title: string }>
+
+export function markdownOutline(body: string) {
+  const env: { references?: MarkdownDefinitions } = {}
+  const tokens = markdown.parse(body, env)
+  const headings = tokens.flatMap((token, index) => {
+    if (token.type !== 'heading_open' || token.level !== 0 || !token.map) return []
+    const [from, to] = token.map
+    return [{ from, to, level: Number(token.tag.slice(1)), title: tokens[index + 1]?.content || '제목 없음' }]
+  })
+  return { headings, definitions: env.references ?? {} }
+}
+
+export function renderMarkdownMarkup(source: string, definitions?: MarkdownDefinitions): string {
+  // A section is already separated from the document frontmatter.
+  if (definitions) return markdown.render(source, { references: { ...definitions } })
   const frontmatter = detectMarkdownFrontmatter(source)
   if (!frontmatter) return markdown.render(source)
   return `${renderMarkdownFrontmatter(frontmatter.content)}${markdown.render(source.slice(frontmatter.to))}`

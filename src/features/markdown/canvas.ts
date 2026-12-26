@@ -1,0 +1,67 @@
+import { detectMarkdownFrontmatter } from '../../domain/formats/markdownFrontmatter'
+import { markdownOutline } from '../../domain/markdown'
+
+export interface CanvasCard {
+  id: string
+  title: string
+  source: string
+  children?: CanvasCard[]
+}
+
+export function buildMarkdownCanvas(source: string) {
+  const frontmatter = detectMarkdownFrontmatter(source)
+  const body = source.slice(frontmatter?.to ?? 0)
+  const lines = body.split(/\r\n?|\n/u)
+  const { headings, definitions } = markdownOutline(body)
+  const slice = (from: number, to: number) => lines.slice(from, to).join('\n')
+
+  function cardsFor(from: number, to: number, first: number, end: number): CanvasCard[] {
+    const cards: CanvasCard[] = []
+    let level = 7
+    for (let i = first; i < end; i++) level = Math.min(level, headings[i]!.level)
+    let index = first
+    while (index < end && headings[index]!.level !== level) index++
+    const prefix = slice(from, headings[index]?.from ?? to)
+    if (prefix.trim()) cards.push({ id: 'body-' + from, title: index === end ? '본문' : '도입부', source: prefix })
+    while (index < end) {
+      const heading = headings[index]!
+      let next = index + 1
+      while (next < end && headings[next]!.level !== level) next++
+      const until = headings[next]?.from ?? to
+      const children = cardsFor(heading.to, until, index + 1, next)
+      children.unshift({ id: 'heading-' + heading.from, title: '제목', source: slice(heading.from, heading.to) })
+      cards.push({ id: 'section-' + heading.from, title: heading.title, source: slice(heading.from, until), children })
+      index = next
+    }
+    return cards
+  }
+
+  const cards = cardsFor(0, lines.length, 0, headings.length)
+  if (frontmatter) cards.unshift({ id: 'yaml', title: '메타데이터', source: frontmatter.raw })
+  return { cards, definitions }
+}
+
+export interface Frame { x: number; y: number; width: number }
+export interface CanvasLayout {
+  frames: Record<string, Frame>
+  zoom: number
+  left: number
+  top: number
+}
+
+export function initialLayout(cards: CanvasCard[], viewportWidth: number): CanvasLayout {
+  const width = Math.max(240, Math.min(380, viewportWidth - 40))
+  const frames = Object.fromEntries(cards.map((card, index) => [card.id, { x: 20 + index * (width + 24), y: 20, width }]))
+  return { frames, zoom: 1, left: 0, top: 0 }
+}
+
+export function changeFrame(frame: Frame, action: 'move' | 'resize', dx: number, dy: number, zoom: number): Frame {
+  if (action === 'resize') return { ...frame, width: Math.max(240, Math.min(1200, frame.width + dx / zoom)) }
+  return { ...frame, x: Math.max(0, frame.x + dx / zoom), y: Math.max(0, frame.y + dy / zoom) }
+}
+
+export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number): CanvasLayout {
+  const zoom = Math.min(3, Math.max(0.25, scale))
+  const ratio = zoom / layout.zoom
+  return { ...layout, zoom, left: Math.max(0, (layout.left + x) * ratio - x), top: Math.max(0, (layout.top + y) * ratio - y) }
+}

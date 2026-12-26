@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import DOMPurify from 'dompurify'
-import { renderMarkdownMarkup, markdownLinkAttributes } from '../../domain/markdown'
+import { renderMarkdownMarkup, markdownLinkAttributes, type MarkdownDefinitions } from '../../domain/markdown'
 import { collectMarkdownReferences, prepareObsidianReferences } from '../../domain/markdownReferences'
 import type { MarkdownReferenceContext } from './localReferenceState'
 import { markdownReferenceKey } from './localReferenceState'
@@ -9,9 +9,9 @@ import { LocalReferenceWidgetView } from './LocalReferenceWidget'
 import { createRoot, type Root } from 'react-dom/client'
 import { createPreviewReferenceIndex } from './previewReferenceIndex'
 
-interface Props { source: string; context: MarkdownReferenceContext; ancestors: MarkdownReferenceContext['ancestors']; depth: number }
+interface Props { source: string; context: MarkdownReferenceContext; ancestors: MarkdownReferenceContext['ancestors']; depth: number; definitions?: MarkdownDefinitions }
 
-export function MarkdownPreview({ source, context, ancestors, depth }: Props) {
+export function MarkdownPreview({ source, context, ancestors, depth, definitions }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef(new Map<string, { element: HTMLSpanElement; root: Root }>())
   const contextRef = useRef(context)
@@ -27,13 +27,14 @@ export function MarkdownPreview({ source, context, ancestors, depth }: Props) {
     const currentContext = contextRef.current
     const currentAncestors = ancestorsRef.current
     const currentDepth = depthRef.current
-    const references = collectMarkdownReferences(source)
+    const targets = definitions && new Map(Object.entries(definitions).map(([key, value]) => [key.toLocaleLowerCase(), value.href]))
+    const references = collectMarkdownReferences(source, targets)
     const referenceIndex = createPreviewReferenceIndex(references)
     const validKeys = new Set(references.filter(isLocalReferenceForPreview).map((reference) => markdownReferenceKey(currentContext.instanceId, reference)))
     currentContext.referenceState.retain(currentContext.instanceId, validKeys)
     const prepared = prepareObsidianReferences(source)
     const template = document.createElement('template')
-    template.innerHTML = DOMPurify.sanitize(renderMarkdownMarkup(prepared.source), { FORBID_TAGS: ['img', 'iframe', 'video', 'audio', 'style', 'link', 'form', 'input'], FORBID_ATTR: ['style', 'src', 'srcset'] })
+    template.innerHTML = DOMPurify.sanitize(renderMarkdownMarkup(prepared.source, definitions), { FORBID_TAGS: ['img', 'iframe', 'video', 'audio', 'style', 'link', 'form', 'input'], FORBID_ATTR: ['style', 'src', 'srcset'] })
     const activeRoots = new Set<string>()
     const used = new Set<number>()
     const mountReference = (placeholder: HTMLSpanElement, reference: ReturnType<typeof collectMarkdownReferences>[number]) => {
@@ -52,6 +53,10 @@ export function MarkdownPreview({ source, context, ancestors, depth }: Props) {
       const href = link.getAttribute('href') ?? ''
       const safe = markdownLinkAttributes(href)
       if (safe && /^https?:/iu.test(safe.href)) continue
+      if (!currentContext.services) {
+        link.replaceWith(document.createTextNode(link.textContent ?? href))
+        continue
+      }
       const tokenReference = prepared.byToken.get(href)
       const index = referenceIndex.find(tokenReference, href, 'link', used)
       if (index < 0) { link.replaceWith(document.createTextNode(link.textContent ?? href)); continue }
@@ -61,6 +66,7 @@ export function MarkdownPreview({ source, context, ancestors, depth }: Props) {
       mountReference(placeholder, references[index]!)
     }
     for (const image of Array.from(template.content.querySelectorAll('.blocked-image[data-image-target]'))) {
+      if (!currentContext.services) continue
       const target = image.getAttribute('data-image-target') ?? ''
       const tokenReference = prepared.byToken.get(target)
       const index = referenceIndex.find(tokenReference, target, 'embed', used)
@@ -76,7 +82,7 @@ export function MarkdownPreview({ source, context, ancestors, depth }: Props) {
       entry.root.unmount()
       mounted.current.delete(key)
     }
-  }, [ancestorKey, context.folderId, context.generation, context.instanceId, context.ownerPath, context.ownerText, context.referenceState, context.services, depth, source])
+  }, [ancestorKey, context.folderId, context.generation, context.instanceId, context.ownerPath, context.ownerText, context.referenceState, context.services, depth, source, definitions])
   useEffect(() => () => {
     for (const entry of mounted.current.values()) entry.root.unmount()
     mounted.current.clear()

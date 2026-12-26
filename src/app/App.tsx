@@ -54,6 +54,7 @@ import { CsvViewWorkspace } from '../features/csv-views/CsvViewWorkspace'
 import { CsvSourceRangeView } from '../features/csv-views/CsvSourceRangeView'
 
 const CsvEditor = lazy(() => import('../features/CsvEditor').then((module) => ({ default: module.CsvEditor })))
+const MarkdownCanvas = lazy(() => import('../features/markdown/MarkdownCanvas').then((module) => ({ default: module.MarkdownCanvas })))
 const MarkdownEditor = lazy(() => import('../features/MarkdownEditor').then((module) => ({ default: module.MarkdownEditor })))
 const EmailEditor = lazy(() => import('../features/EmailEditor').then((module) => ({ default: module.EmailEditor })))
 const CalendarEditor = lazy(() => import('../features/CalendarEditor').then((module) => ({ default: module.CalendarEditor })))
@@ -190,6 +191,8 @@ export function App() {
   const relayRuns = useRef(new Set<string>())
   const receivedRelayFiles = useRef(new Map<string, ReceivedExtensionFile>())
   const activeDocument = activeDocumentSnapshot
+  const [canvasId, setCanvasId] = useState<string | null>(null)
+  const canvas = activeDocument?.format === 'md' && !activeDocument.contentKind && activeDocument.id === canvasId
   const activeFileBackedCsv = fileBackedCsvDocuments.find((item) => item.id === activeId) ?? null
   const activeWorkspaceDocument = activeDocument ?? activeFileBackedCsv
   const activeSummary = workspaceDocuments.find((item) => item.id === activeId) ?? null
@@ -1457,11 +1460,11 @@ export function App() {
       { id: 'browse-folder', title: '폴더 탐색', detail: '폴더 트리를 엽니다.', section: '폴더', icon: 'open' as const, run: () => { if (window.matchMedia('(max-width: 760px)').matches) setShowFolderDrawer(true); else setSidebarCollapsed(false) } }
     ] : []),
     ...FORMATS.map((format) => ({ id: `new-${format}`, title: `새 ${labels[format]} 만들기`, detail: `Untitled.${format}`, section: '새 파일', icon: 'new' as const, run: () => { void createBlank(format) } })),
-    ...(activeSummary && activeSummary.storageKind !== 'file-csv' && activeSummary.contentKind !== 'unsupported' ? [{ id: 'revert', title: '처음 연 파일로 되돌리기', detail: activeSummary.name, section: '문서', icon: 'new' as const, run: () => { void revertCurrent() } }] : []),
+    ...(!canvas && activeSummary && activeSummary.storageKind !== 'file-csv' && activeSummary.contentKind !== 'unsupported' ? [{ id: 'revert', title: '처음 연 파일로 되돌리기', detail: activeSummary.name, section: '문서', icon: 'new' as const, run: () => { void revertCurrent() } }] : []),
     { id: 'paste', title: '클립보드에서 열기', detail: '붙여넣은 텍스트를 새 문서로 엽니다.', section: '입력', icon: 'paste', run: () => { void handlePaste() } },
     { id: 'settings', title: '설정', detail: '테마, 로컬 복구와 앱 정보', section: '앱', icon: 'settings', run: () => setShowSettings(true) },
     { id: 'theme', title: '테마 전환', detail: '시스템 · 라이트 · 다크', section: '앱', icon: 'theme', run: () => changeTheme(theme === 'dark' ? 'light' : 'dark') }
-  ], [workspaceDocuments, pickFiles, openFolderPicker, folderWorkspace.folder, closeFolderWorkspace, refreshFolder, createBlank, handlePaste, changeTheme, theme, activeSummary, revertCurrent, switchTab])
+  ], [workspaceDocuments, pickFiles, openFolderPicker, folderWorkspace.folder, closeFolderWorkspace, refreshFolder, createBlank, handlePaste, changeTheme, theme, activeSummary, canvas, revertCurrent, switchTab])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1473,6 +1476,7 @@ export function App() {
       if (editingText && target?.closest('.structured-editor') && command && ['z', 'y'].includes(event.key.toLowerCase())) return
       if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); setShowCommand((open) => !open); return }
       if (command && event.key.toLowerCase() === 'o') { event.preventDefault(); pickFiles(); return }
+      if (canvas && command && ['s', 'z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); return }
       if (command && event.key.toLowerCase() === 's') { event.preventDefault(); void saveCurrent(); return }
       if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); return }
       if (command && event.key.toLowerCase() === 'y') { event.preventDefault(); undo(true); return }
@@ -1484,7 +1488,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeSummary?.format, changeTheme, theme, showCommand, showSettings, showExtensionInstall, showPaste, pickFiles, saveCurrent, undo])
+  }, [canvas, activeSummary?.format, changeTheme, theme, showCommand, showSettings, showExtensionInstall, showPaste, pickFiles, saveCurrent, undo])
 
   useEffect(() => {
     if (!activeId) return
@@ -1513,6 +1517,25 @@ export function App() {
       if (files.length) await openFiles(files)
     }).catch((error: unknown) => notify(error instanceof Error ? error.message : '놓은 항목을 읽지 못했습니다.', 'error'))
   }, [openFiles, notify])
+  const changeDisplayMode = (mode: ViewerDocument['mode'] | 'canvas') => {
+    if (workspaceOperations.current.locked) return
+    if (mode === 'canvas') {
+      if (activeDocument?.format === 'md') setCanvasId(activeDocument.id)
+      return
+    }
+    setCanvasId(null)
+    setMode(mode)
+  }
+  const markdownContext: Omit<MarkdownReferenceContext, 'ownerText'> | undefined = activeDocument?.folderRef ? {
+    services: markdownReferenceServices,
+    referenceState: markdownReferenceState.current,
+    instanceId: activeDocument.id,
+    folderId: activeDocument.folderRef.folderId,
+    generation: folderWorkspace.generation,
+    ownerPath: activeDocument.folderRef.path,
+    ancestors: [{ folderId: activeDocument.folderRef.folderId, path: activeDocument.folderRef.path, fragment: '' }],
+    depth: 0
+  } : undefined
   const renderActiveDocument = (document: ViewerDocument) => {
     return renderDocument(
       document,
@@ -1521,16 +1544,7 @@ export function App() {
       openAttachment, downloadAttachment, resolvedTheme,
       () => undo(), () => undo(true), structuredFormats[document.id] ?? defaultStructuredOutputFormat(document),
       (format) => setStructuredFormats((current) => ({ ...current, [document.id]: format })),
-      document.folderRef ? {
-        services: markdownReferenceServices,
-        referenceState: markdownReferenceState.current,
-        instanceId: document.id,
-        folderId: document.folderRef.folderId,
-        generation: folderWorkspace.generation,
-        ownerPath: document.folderRef.path,
-        ancestors: [{ folderId: document.folderRef.folderId, path: document.folderRef.path, fragment: '' }],
-        depth: 0
-      } : undefined
+      markdownContext
     )
   }
 
@@ -1545,7 +1559,7 @@ export function App() {
     <WorkspaceSidebar documents={workspaceDocuments} activeId={activeId} collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} onPickFiles={pickFiles} onOpenCommands={openSidebarCommands} onSelectDocument={switchTab} onCloseDocument={closeSidebarDocument} onOpenSettings={openSidebarSettings} showExtensionInstall={canCheckChromeExtension && extensionInstallRequired === true} onOpenExtensionInstall={() => { if (!workspaceOperations.current.locked) setShowExtensionInstall(true) }} folder={folderWorkspace.folder} folderTree={folderTreeProps} folderPickingAvailable={folderPickingAvailable} onOpenFolder={openFolderPicker} onCloseFolder={closeFolderWorkspace} />
 
     <main className="main-column">
-      <DocumentHeader document={activeWorkspaceDocument} csvWorkspace={activeCsvWorkspace} theme={resolvedTheme} canShare={'share' in navigator && (activeFileBackedCsv ? activeFileBackedCsv.capabilities.canShare : activeDocument?.contentKind !== 'unsupported')} saveLabel={saveLabel} onModeChange={setMode} onThemeChange={changeTheme} onUndo={() => undo()} onRedo={() => undo(true)} onSave={() => { void saveCurrent() }} onShare={() => { void shareCurrent() }} onClose={() => { if (activeWorkspaceDocument) void closeDocument(activeWorkspaceDocument.id) }} onPickFiles={() => pickFiles()} onOpenCommands={() => { if (!workspaceOperations.current.locked) setShowCommand(true) }} onOpenSettings={() => { if (!workspaceOperations.current.locked) setShowSettings(true) }} onBrowseFolder={() => { if (!folderPickingAvailable) return; if (folderWorkspace.folder) setShowFolderDrawer(true); else openFolderPicker() }} />
+      <DocumentHeader document={activeWorkspaceDocument} csvWorkspace={activeCsvWorkspace} theme={resolvedTheme} canShare={'share' in navigator && (activeFileBackedCsv ? activeFileBackedCsv.capabilities.canShare : activeDocument?.contentKind !== 'unsupported')} saveLabel={saveLabel} canvas={canvas} onModeChange={changeDisplayMode} onThemeChange={changeTheme} onUndo={() => undo()} onRedo={() => undo(true)} onSave={() => { void saveCurrent() }} onShare={() => { void shareCurrent() }} onClose={() => { if (activeWorkspaceDocument) void closeDocument(activeWorkspaceDocument.id) }} onPickFiles={() => pickFiles()} onOpenCommands={() => { if (!workspaceOperations.current.locked) setShowCommand(true) }} onOpenSettings={() => { if (!workspaceOperations.current.locked) setShowSettings(true) }} onBrowseFolder={() => { if (!folderPickingAvailable) return; if (folderWorkspace.folder) setShowFolderDrawer(true); else openFolderPicker() }} />
 
       {recoveryIssues.length > 0 && <section className="source-diagnostic" role="alert" aria-label="복구하지 못한 저장 문서">
         <strong>복구하지 못한 저장 문서 {recoveryIssues.length}개</strong>
@@ -1559,15 +1573,16 @@ export function App() {
       {pendingFileBackedCsv && <div className="overlay"><section className="csv-link-choice csv-link-choice-dialog" role="dialog" aria-modal="true" aria-labelledby="csv-link-choice-title"><h2 id="csv-link-choice-title">{pendingFileBackedCsv.recovery ? 'CSV 설정 연결을 복구할까요?' : '기존 CSV 설정 연결'}</h2><p>{pendingFileBackedCsv.recovery ? '원본 지문이 없거나 손상되어 머리글과 구분자가 같은 저장 설정을 찾았습니다. 연결할 프로필을 확인하세요.' : '같은 이름·크기의 파일 후보가 있습니다. 내용을 확인한 뒤 연결하거나 새 설정을 만드세요.'}</p>{pendingFileBackedCsv.candidates?.map((candidate) => <button key={candidate.fileId} className="secondary-button" type="button" onClick={() => { void resolvePendingFileBackedCsv(candidate.fileId) }}>기존 보기 연결 · {candidate.basis === 'header' ? '머리글' : candidate.basis}</button>)}<button className="secondary-button" type="button" onClick={() => { void resolvePendingFileBackedCsv('new') }}>새 CSV 설정 만들기</button><button className="icon-button" type="button" aria-label="연결 취소" onClick={() => setPendingFileBackedCsv(null)}>취소</button></section></div>}
 
       {activeWorkspaceDocument ? <>
-        <div id={`document-panel-${activeWorkspaceDocument.id}`} className="document-workspace" key={activeWorkspaceDocument.id} role="tabpanel" aria-label={`${activeWorkspaceDocument.mode === 'view' ? '보기' : '원본'} · ${activeWorkspaceDocument.name}`} tabIndex={0}>
+        <div id={`document-panel-${activeWorkspaceDocument.id}`} className="document-workspace" key={activeWorkspaceDocument.id} role="tabpanel" aria-label={`${canvas ? '캔버스' : activeWorkspaceDocument.mode === 'view' ? '보기' : '원본'} · ${activeWorkspaceDocument.name}`} tabIndex={0}>
           {activeFileBackedCsv ? <CsvViewWorkspace document={activeFileBackedCsv} defaultContent={activeFileBackedSource ? <CsvSourceRangeView file={activeFileBackedSource.file} parser={activeFileBackedSource.stored.record.profile.parser} header={activeFileBackedSource.sample.header} preparedFile={activeFileBackedSource.requiresTranscode ? activeFileBackedSource.queryFile : undefined} /> : null} onModeChange={setMode} onError={(message) => notify(message, 'error')} onReconnect={() => pickFiles('csv')} cacheEnabled={recoveryEnabled} />
             : activeDocument ? (activeDocument.payloadLoaded === false ? <div className="source-diagnostic" role="status"><span>저장 문서 본문을 불러오고 있습니다.</span></div> : <>
-              {activeDocument.parseState === 'pending' && !(activeDocument.format === 'md' && activeDocument.mode === 'view') && <div className="source-diagnostic" role="status"><span>최신 원문을 해석하고 있습니다. 편집은 계속할 수 있습니다.</span></div>}
+              {!canvas && activeDocument.parseState === 'pending' && !(activeDocument.format === 'md' && activeDocument.mode === 'view') && <div className="source-diagnostic" role="status"><span>최신 원문을 해석하고 있습니다. 편집은 계속할 수 있습니다.</span></div>}
               {activeDocument.parseState === 'error' && <div className="source-diagnostic" role="alert"><span>원문을 해석하지 못했습니다. 마지막 유효 보기는 유지되며 구조 편집은 잠깁니다.</span><small>{activeDocument.diagnostics.find((item) => item.severity === 'error')?.message ?? activeDocument.sourceError}</small></div>}
               {activeDocument.parseState === 'ready' && activeDocument.diagnostics.some((item) => item.severity === 'warning') && <div className="inline-warning" role="status">진단 {activeDocument.diagnostics.filter((item) => item.severity === 'warning').length}개 · {activeDocument.diagnostics.find((item) => item.severity === 'warning')?.message}</div>}
               <FeatureLoadBoundary key={activeDocument.id} fileName={activeDocument.name} sourceText={activeDocument.text}>
                 <Suspense fallback={null}>
-                  {activeDocument.format === 'csv' && activeDocument.parseState === 'ready' && activeDocument.modelRevision === activeDocument.revision
+                  {canvas ? <MarkdownCanvas key={activeDocument.revision} documentId={activeDocument.id} revision={activeDocument.revision} source={activeDocument.text} context={markdownContext} />
+                    : activeDocument.format === 'csv' && activeDocument.parseState === 'ready' && activeDocument.modelRevision === activeDocument.revision
                     ? <CsvViewWorkspace document={activeDocument} defaultContent={activeDocument.mode === 'view' && !activeDocument.contentKind ? <ViewerZoom>{renderActiveDocument(activeDocument)}</ViewerZoom> : renderActiveDocument(activeDocument)} onModeChange={setMode} onError={(message) => notify(message, 'error')} onReconnect={() => pickFiles('csv')} />
                     : activeDocument.mode === 'view' && !activeDocument.contentKind && !isBlockEditorFormat(activeDocument.format) ? <ViewerZoom>{renderActiveDocument(activeDocument)}</ViewerZoom> : renderActiveDocument(activeDocument)}
                 </Suspense>
@@ -1582,7 +1597,7 @@ export function App() {
           : <section className="folder-empty-state" aria-live="polite"><FolderOpen size={24} /><strong>{folderWorkspace.source ? '폴더에서 파일을 선택하세요' : '폴더에 접근할 수 없습니다'}</strong><p>{folderWorkspace.source ? `${folderWorkspace.folder.name} 폴더의 트리에서 문서를 열 수 있습니다.` : '복구된 작업본은 유지됩니다. 폴더 목록의 새로고침을 눌러 현재 폴더 접근을 복구하세요.'}</p></section>)
         : <WelcomeScreen onOpen={() => pickFiles()} onPaste={() => { void handlePaste() }} onCommand={() => { if (!workspaceOperations.current.locked) setShowCommand(true) }} />}
 
-      <DocumentActionBar document={activeDocument?.payloadLoaded === false ? (activeFileBackedCsv ?? null) : activeWorkspaceDocument} saveLabel={saveLabel} onModeChange={setMode} onUndo={() => undo()} onRedo={() => undo(true)} onSave={() => { void saveCurrent() }} />
+      <DocumentActionBar document={activeDocument?.payloadLoaded === false ? (activeFileBackedCsv ?? null) : activeWorkspaceDocument} saveLabel={saveLabel} canvas={canvas} onModeChange={changeDisplayMode} onUndo={() => undo()} onRedo={() => undo(true)} onSave={() => { void saveCurrent() }} />
       {offlineReady && <div className="status-banner"><Check size={15} />기본 파일을 오프라인에서 사용할 수 있습니다. 글꼴·편집기는 처음 사용할 때 준비합니다.<button className="icon-button" aria-label="알림 닫기" onClick={() => setOfflineReady(false)}><X size={14} /></button></div>}
       {updateReady && !relayRoute && <div className="status-banner update-banner"><span>새 버전을 사용할 수 있습니다. 업데이트는 사용자가 선택할 때 적용됩니다.</span><button className="subtle-button" disabled={folderWorkspace.isTransitioning || resettingData.current} onClick={() => { if (workspaceOperations.current.locked || resettingData.current) return; window.dispatchEvent(new Event('viewer:apply-update')) }}>업데이트</button><button className="icon-button" aria-label="업데이트 알림 닫기" onClick={() => setUpdateReady(false)}><X size={14} /></button></div>}
     </main>

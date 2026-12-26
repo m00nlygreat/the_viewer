@@ -3,13 +3,16 @@ import type { FileBackedCsvDocument, ViewerDocument } from '../domain/types'
 import { displaySourceUrl } from '../domain/sourceLocation'
 import { safeDisplayFileName } from './displayName'
 
+type DisplayMode = ViewerDocument['mode'] | 'canvas'
+
 interface HeaderProps {
+  canvas?: boolean
   document: ViewerDocument | FileBackedCsvDocument | null
   csvWorkspace?: boolean
   theme: 'light' | 'dark'
   canShare: boolean
   saveLabel: '저장' | '다운로드'
-  onModeChange: (mode: ViewerDocument['mode']) => void
+  onModeChange: (mode: DisplayMode) => void
   onThemeChange: (theme: 'light' | 'dark') => void
   onUndo: () => void
   onRedo: () => void
@@ -23,11 +26,11 @@ interface HeaderProps {
 }
 
 export function DocumentHeader(props: HeaderProps) {
-  const { document, csvWorkspace = false, theme, canShare, saveLabel, onModeChange, onThemeChange, onUndo, onRedo, onSave, onShare, onClose, onPickFiles, onOpenCommands, onOpenSettings, onBrowseFolder } = props
+  const { document, canvas, csvWorkspace = false, theme, canShare, saveLabel, onModeChange, onThemeChange, onUndo, onRedo, onSave, onShare, onClose, onPickFiles, onOpenCommands, onOpenSettings, onBrowseFolder } = props
   const unsupported = document && 'contentKind' in document && document.contentKind === 'unsupported'
   const plainText = document && 'contentKind' in document && document.contentKind === 'plain-text'
   const badge = plainText ? 'TXT' : unsupported ? '?' : document?.format.toUpperCase()
-  const canUndo = document ? ('capabilities' in document ? document.capabilities.canUndo : !unsupported) : false
+  const canUndo = !canvas && (document ? ('capabilities' in document ? document.capabilities.canUndo : !unsupported) : false)
   const readOnlyCsv = Boolean(document && 'storageKind' in document && document.storageKind === 'file-csv')
   const sourceLocation = document ? getSourceLocationLabel(document) : null
   return <>
@@ -50,10 +53,10 @@ export function DocumentHeader(props: HeaderProps) {
         {(canUndo || readOnlyCsv) && <button className="icon-button desktop-only" aria-label="실행 취소" title={readOnlyCsv ? '파일 기반 CSV는 실행 취소를 지원하지 않습니다' : '실행 취소'} disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>}
         {(canUndo || readOnlyCsv) && <button className="icon-button desktop-only" aria-label="다시 실행" title={readOnlyCsv ? '파일 기반 CSV는 다시 실행을 지원하지 않습니다' : '다시 실행'} disabled={!canUndo} onClick={onRedo}><Redo2 size={15} /></button>}
         {(canUndo || readOnlyCsv) && <div className="topbar-divider desktop-only" />}
-        {csvWorkspace ? <div id="csv-view-tabs-desktop-slot" className="topbar-csv-tabs-slot" /> : !unsupported && !plainText && <DocumentModeTabs document={document} placement="desktop" onModeChange={onModeChange} />}
+        {csvWorkspace ? <div id="csv-view-tabs-desktop-slot" className="topbar-csv-tabs-slot" /> : !unsupported && !plainText && <DocumentModeTabs canvas={canvas} document={document} placement="desktop" onModeChange={onModeChange} />}
         {readOnlyCsv && <span className="csv-readonly-pill" title="파일 기반 CSV는 조회 전용이며 데이터 수정·Undo·원본 덮어쓰기를 지원하지 않습니다">읽기 전용 · {formatBytes(document.size)}</span>}
         <button className="icon-button theme-toggle" aria-label={`현재 ${theme === 'dark' ? '다크' : '라이트'} 테마; 테마 변경`} title="테마 전환" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button>
-        {!unsupported && <button className="primary-button export-button" onClick={onSave}>{saveLabel === '저장' ? <Save size={14} /> : <Download size={14} />}<span>{saveLabel}</span><ChevronDown size={12} /></button>}
+        {!canvas && !unsupported && <button className="primary-button export-button" onClick={onSave}>{saveLabel === '저장' ? <Save size={14} /> : <Download size={14} />}<span>{saveLabel}</span><ChevronDown size={12} /></button>}
         {canShare && !unsupported && <button className="icon-button desktop-only" aria-label="시스템 공유" title="시스템 공유" onClick={onShare}><Share2 size={15} /></button>}
         <button className="icon-button close-current" aria-label="현재 파일 닫기" onClick={onClose}><LogOut size={15} /></button>
       </> : <>
@@ -76,15 +79,15 @@ function getSourceLocationLabel(document: ViewerDocument | FileBackedCsvDocument
   return null
 }
 
-export function DocumentActionBar({ document, saveLabel, onModeChange, onUndo, onRedo, onSave }: Pick<HeaderProps, 'document' | 'saveLabel' | 'onModeChange' | 'onUndo' | 'onRedo' | 'onSave'>) {
+export function DocumentActionBar({ document, canvas, saveLabel, onModeChange, onUndo, onRedo, onSave }: Pick<HeaderProps, 'canvas' | 'document' | 'saveLabel' | 'onModeChange' | 'onUndo' | 'onRedo' | 'onSave'>) {
   if (!document || ('contentKind' in document && document.contentKind === 'unsupported')) return null
-  const canUndo = 'capabilities' in document ? document.capabilities.canUndo : true
+  const canUndo = !canvas && ('capabilities' in document ? document.capabilities.canUndo : true)
   const readOnlyCsv = 'storageKind' in document && document.storageKind === 'file-csv'
   return <nav className="mobile-action-bar" aria-label="문서 동작">
-    {document.format !== 'csv' && (!('contentKind' in document) || document.contentKind !== 'plain-text') && <DocumentModeTabs document={document} placement="mobile" onModeChange={onModeChange} />}
+    {document.format !== 'csv' && (!('contentKind' in document) || document.contentKind !== 'plain-text') && <DocumentModeTabs canvas={canvas} document={document} placement="mobile" onModeChange={onModeChange} />}
     {(canUndo || readOnlyCsv) && <button className="secondary-button mobile-history" aria-label="실행 취소" title={readOnlyCsv ? '파일 기반 CSV는 실행 취소를 지원하지 않습니다' : undefined} disabled={!canUndo} onClick={onUndo}><Undo2 size={17} /></button>}
     {(canUndo || readOnlyCsv) && <button className="secondary-button mobile-history" aria-label="다시 실행" title={readOnlyCsv ? '파일 기반 CSV는 다시 실행을 지원하지 않습니다' : undefined} disabled={!canUndo} onClick={onRedo}><Redo2 size={17} /></button>}
-    <button className="primary-button mobile-export" onClick={onSave}>{saveLabel === '저장' ? <Save size={15} /> : <Download size={15} />} {saveLabel}</button>
+    {!canvas && <button className="primary-button mobile-export" onClick={onSave}>{saveLabel === '저장' ? <Save size={15} /> : <Download size={15} />} {saveLabel}</button>}
   </nav>
 }
 
@@ -95,12 +98,13 @@ function formatBytes(value: number): string {
   return `${value} B`
 }
 
-function DocumentModeTabs({ document, placement, onModeChange }: { document: Pick<ViewerDocument, 'id' | 'mode'> | Pick<FileBackedCsvDocument, 'id' | 'mode'>; placement: 'desktop' | 'mobile'; onModeChange: HeaderProps['onModeChange'] }) {
-  const modes: ViewerDocument['mode'][] = ['view', 'source']
-  const label: Record<ViewerDocument['mode'], string> = { view: '보기', source: '원본' }
+function DocumentModeTabs({ document, canvas, placement, onModeChange }: { document: ViewerDocument | FileBackedCsvDocument; canvas?: boolean; placement: 'desktop' | 'mobile'; onModeChange: HeaderProps['onModeChange'] }) {
+  const active = canvas ? 'canvas' : document.mode
+  const modes: DisplayMode[] = document.format === 'md' ? ['view', 'canvas', 'source'] : ['view', 'source']
+  const label: Record<DisplayMode, string> = { canvas: '캔버스', view: '보기', source: '원본' }
   return <div className="mode-switch" role="tablist" aria-label="문서 탭" onKeyDown={(event) => {
     const value = event.target instanceof HTMLButtonElement ? event.target.dataset.mode : undefined
-    const current = value === 'view' || value === 'source' ? value : undefined
+    const current = value === 'canvas' || value === 'view' || value === 'source' ? value : undefined
     const index = current ? modes.indexOf(current) : -1
     const next = event.key === 'ArrowRight' ? (index + 1) % modes.length : event.key === 'ArrowLeft' ? (index + modes.length - 1) % modes.length : event.key === 'Home' ? 0 : event.key === 'End' ? modes.length - 1 : -1
     if (next < 0) return
@@ -108,5 +112,5 @@ function DocumentModeTabs({ document, placement, onModeChange }: { document: Pic
     const mode = modes[next]!
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)?.focus()
     onModeChange(mode)
-  }}>{modes.map((mode) => <button key={mode} id={`document-${document.id}-${placement}-tab-${mode}`} data-mode={mode} role="tab" aria-controls={`document-panel-${document.id}`} aria-selected={document.mode === mode} tabIndex={document.mode === mode ? 0 : -1} className={document.mode === mode ? 'active' : ''} onClick={() => onModeChange(mode)}>{label[mode]}</button>)}</div>
+  }}>{modes.map((mode) => <button key={mode} id={`document-${document.id}-${placement}-tab-${mode}`} data-mode={mode} role="tab" aria-controls={`document-panel-${document.id}`} aria-selected={active === mode} tabIndex={active === mode ? 0 : -1} className={active === mode ? 'active' : ''} onClick={() => onModeChange(mode)}>{label[mode]}</button>)}</div>
 }

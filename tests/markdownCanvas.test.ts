@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { buildMarkdownCanvas, changeFrame, initialLayout, zoomAt } from '../src/features/markdown/canvas'
+import { renderMarkdownMarkup } from '../src/domain/markdown'
+
+describe('read-only markdown canvas', () => {
+  it('projects parent and child ranges without dropping introductory text', () => {
+    const { cards } = buildMarkdownCanvas('회의 기록\n# 기획\n초안\n## 일정\n금요일\n## 담당\n팀\n# 배포\n공개')
+    expect(cards.map((card) => card.title)).toEqual(['도입부', '기획', '배포'])
+    expect(cards[1]!.children!.map((card) => card.source)).toEqual(['# 기획', '초안', '## 일정\n금요일', '## 담당\n팀'])
+    expect(cards[1]!.children![2]!.children!.map((card) => card.source)).toEqual(['## 일정', '금요일'])
+    expect(cards[1]!.source).toContain('## 담당')
+  })
+
+  it('handles YAML, Setext, skipped levels, duplicate headings and CRLF', () => {
+    const { cards } = buildMarkdownCanvas('---\r\n# meta\r\n---\r\nTitle\r\n=====\r\n### A\r\n### A')
+    expect(cards.map((card) => card.title)).toEqual(['메타데이터', 'Title'])
+    const children = cards[1]!.children!
+    expect(children[0]!.source).toBe('Title\n=====')
+    expect(children[1]!.id).not.toBe(children[2]!.id)
+  })
+
+  it('ignores headings in code and nested blocks', () => {
+    const body = '> # quote\n\n~~~md\n# code\n~~~\n\n- ## nested'
+    expect(buildMarkdownCanvas(body).cards.map((card) => card.source)).toEqual([body])
+    expect(buildMarkdownCanvas('  \n').cards).toEqual([])
+  })
+
+  it('keeps reference links across sections, inert tasks and escaped markup', () => {
+    const { cards, definitions } = buildMarkdownCanvas('# A\n[here][ref]\n\n- [x] ok\n\n<script>alert(1)</script>\n# B\n[ref]: https://example.org')
+    const html = renderMarkdownMarkup(cards[0]!.source, definitions)
+    expect(html).toContain('href="https://example.org"')
+    expect(html).toContain('☑')
+    expect(html).not.toMatch(/<(input|script)/u)
+  })
+
+  it('scales pointer movement, bounds widths and preserves the zoom anchor', () => {
+    const frame = { x: 20, y: 20, width: 360 }
+    expect(changeFrame(frame, 'move', 60, -30, 0.5)).toEqual({ x: 140, y: 0, width: 360 })
+    expect(changeFrame(frame, 'resize', 2000, 0, 1).width).toBe(1200)
+    expect(changeFrame(frame, 'resize', -300, 0, 1).width).toBe(240)
+    const layout = initialLayout(buildMarkdownCanvas('# Title').cards, 390)
+    expect(layout.frames['section-0']!.width).toBe(350)
+    expect(zoomAt(layout, 2, 100, 60)).toMatchObject({ zoom: 2, left: 100, top: 60 })
+    expect(layout.zoom).toBe(1)
+  })
+})
