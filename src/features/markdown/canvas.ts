@@ -46,6 +46,8 @@ export type CanvasFit = 'width' | 'all'
 export interface CanvasLayout {
   frames: Record<string, Frame>
   fit: CanvasFit | null
+  /** World Y at the upper reading margin after a vertical pan in width mode. */
+  widthAnchor?: number
   zoom: number
   left: number
   top: number
@@ -57,7 +59,19 @@ export function initialLayout(cards: CanvasCard[], viewportWidth: number): Canva
   return { frames, fit: 'width', zoom: 1, left: 0, top: 0 }
 }
 
-export function fitCanvas(width: number, height: number, cards: Iterable<Frame & { height: number }>, mode: CanvasFit) {
+const fitMargin = 20
+
+export function applyCanvasInteraction(old: CanvasLayout, next: CanvasLayout): CanvasLayout {
+  const sameWidth = old.zoom === next.zoom && old.left === next.left
+  if (sameWidth && old.top === next.top && old.frames === next.frames) return old
+  if (old.fit === 'width' && sameWidth) {
+    const widthAnchor = old.top === next.top ? old.widthAnchor : (next.top + fitMargin) / next.zoom
+    return { ...next, fit: 'width', widthAnchor }
+  }
+  return { ...next, fit: null, widthAnchor: undefined }
+}
+
+export function fitCanvas(width: number, height: number, cards: Iterable<Frame & { height: number }>, mode: CanvasFit, widthAnchor?: number) {
   let left = Infinity
   let top = Infinity
   let right = -Infinity
@@ -68,13 +82,14 @@ export function fitCanvas(width: number, height: number, cards: Iterable<Frame &
     right = Math.max(right, card.x + card.width)
     bottom = Math.max(bottom, card.y + card.height)
   }
-  if (right <= left || bottom <= top || width <= 40 || height <= 40) return null
-  const widthScale = (width - 40) / (right - left)
-  const zoom = mode === 'width' ? Math.min(3, widthScale) : Math.min(1, widthScale, (height - 40) / (bottom - top))
+  const padding = 2 * fitMargin
+  if (right <= left || bottom <= top || width <= padding || height <= padding) return null
+  const widthScale = (width - padding) / (right - left)
+  const zoom = mode === 'width' ? Math.min(3, widthScale) : Math.min(1, widthScale, (height - padding) / (bottom - top))
   return {
     zoom,
     left: ((left + right) * zoom - width) / 2,
-    top: mode === 'width' ? top * zoom - 20 : ((top + bottom) * zoom - height) / 2
+    top: mode === 'width' ? (widthAnchor ?? top) * zoom - fitMargin : ((top + bottom) * zoom - height) / 2
   }
 }
 
@@ -88,7 +103,10 @@ export function changeFrame(frame: Frame, action: 'move' | 'resize', dx: number,
 export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number, nextX = x, nextY = y): CanvasLayout {
   // Fit can place a large document below the manual zoom range.
   const zoom = Math.min(3, Math.max(Math.min(layout.zoom, 0.25), scale))
-  if (zoom === layout.zoom && nextX === x && nextY === y) return layout
+  if (zoom === layout.zoom) {
+    if (nextX === x && nextY === y) return layout
+    return { ...layout, left: layout.left + (x - nextX), top: layout.top + (y - nextY) }
+  }
   const ratio = zoom / layout.zoom
   return { ...layout, zoom, left: (layout.left + x) * ratio - nextX, top: (layout.top + y) * ratio - nextY }
 }

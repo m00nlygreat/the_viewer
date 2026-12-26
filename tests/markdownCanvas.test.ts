@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt } from '../src/features/markdown/canvas'
+import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt } from '../src/features/markdown/canvas'
 import { renderMarkdownMarkup } from '../src/domain/markdown'
 
 describe('read-only markdown canvas', () => {
@@ -72,6 +72,25 @@ describe('read-only markdown canvas', () => {
     const layout = { ...initialLayout([], 440), ...view }
     expect(zoomAt(layout, 0.12, 220, 320).zoom).toBe(0.12)
     expect(zoomAt(layout, 0.1, 220, 320)).toEqual(layout)
+  })
+
+  it('keeps the reading position in width fit across vertical pans and remeasurement', () => {
+    const cards = [{ x: -100, y: -50, width: 400, height: 1200 }]
+    const start = { ...initialLayout([], 840), ...fitCanvas(840, 640, cards, 'width') }
+    const down = applyCanvasInteraction(start, { ...start, top: start.top + 500 })
+    expect(down.fit).toBe('width')
+    expect(fitCanvas(840, 640, cards, 'width', down.widthAnchor)?.top).toBe(down.top)
+    expect(fitCanvas(440, 640, cards, 'width', down.widthAnchor)?.top).toBe(180)
+    const up = applyCanvasInteraction(down, zoomAt(down, down.zoom, 80, 30, 80, 90))
+    expect(up).toMatchObject({ fit: 'width', left: start.left, top: down.top - 60 })
+  })
+
+  it('clears width fit for horizontal movement or zoom, and full fit for any pan', () => {
+    const width = initialLayout([], 840)
+    expect(applyCanvasInteraction(width, { ...width, left: 1, top: 10 }).fit).toBeNull()
+    expect(applyCanvasInteraction(width, zoomAt(width, 2, 0, 0)).fit).toBeNull()
+    const full = { ...width, fit: 'all' as const }
+    expect(applyCanvasInteraction(full, { ...full, top: 10 }).fit).toBeNull()
   })
 
   it('tracks a moving pinch midpoint even when the zoom limit is reached', () => {

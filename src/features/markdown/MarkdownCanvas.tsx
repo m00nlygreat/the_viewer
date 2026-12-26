@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react'
 import { ChevronRight, Copy, GripVertical, Maximize, Minus, MoveHorizontal, Plus, RotateCcw } from 'lucide-react'
-import { buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
+import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
 import { useCanvasGestures } from './useCanvasGestures'
 import { MarkdownPreview } from './MarkdownPreview'
 import { LocalReferenceState, type MarkdownReferenceContext } from './localReferenceState'
@@ -75,15 +75,12 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
   const [layout, updateLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
   const fitting = layout.fit
   const setLayout = useCallback((next: SetStateAction<CanvasLayout>) => {
-    updateLayout((old) => {
-      const result = typeof next === 'function' ? next(old) : next
-      if (result.zoom === old.zoom && result.left === old.left && result.top === old.top && result.frames === old.frames) return old
-      return { ...result, fit: null }
-    })
+    updateLayout((old) => applyCanvasInteraction(old, typeof next === 'function' ? next(old) : next))
   }, [])
   const drag = useRef<{ id: number; x: number; y: number; action: 'move' | 'resize' | 'pan'; card: string; start: CanvasLayout } | null>(null)
   const gridSize = layout.zoom * 24 * Math.max(1, 2 ** Math.ceil(Math.log2(0.5 / layout.zoom)))
   const [front, setFront] = useState('')
+  const [movingCard, setMovingCard] = useState(false)
   const cursor = useCanvasGestures(viewport, setLayout, drag)
   const latest = useRef(layout)
   useLayoutEffect(() => { latest.current = layout }, [layout])
@@ -101,19 +98,24 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
 
   // Previews, fonts and local images can change card height after mount.
   useLayoutEffect(() => {
-    if (!fitting || !cards.length) return
+    if (!fitting || !cards.length || movingCard) return
     const element = viewport.current!
     const articles = element.querySelectorAll<HTMLElement>('.md-canvas-stage > article')
     const observer = new ResizeObserver(() => {
-      const view = fitCanvas(element.clientWidth, element.clientHeight, Array.from(articles, (card) => ({
+      const { clientWidth, clientHeight } = element
+      const bounds = Array.from(articles, (card) => ({
         x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight
-      })), fitting)
-      if (view) updateLayout((old) => old.fit === fitting ? { ...old, ...view } : old)
+      }))
+      updateLayout((old) => {
+        if (old.fit !== fitting) return old
+        const view = fitCanvas(clientWidth, clientHeight, bounds, fitting, old.widthAnchor)
+        return view ? { ...old, ...view } : old
+      })
     })
     observer.observe(element)
     for (const article of articles) observer.observe(article)
     return () => observer.disconnect()
-  }, [cards, fitting])
+  }, [cards, fitting, layout.frames, movingCard])
 
   function reveal(index: number) {
     const element = viewport.current!
@@ -128,6 +130,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
     if (event.button !== 0 || !event.isPrimary) return
     if (action === 'pan' && (event.pointerType === 'touch' || (event.target as Element).closest('article'))) return
     event.currentTarget.setPointerCapture(event.pointerId)
+    if (action !== 'pan') setMovingCard(true)
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, action, card, start: layout }
     setFront(card)
   }
@@ -175,7 +178,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
         aria-description={fitting === 'width' ? '너비 맞춤' : fitting === 'all' ? '전체 맞춤' : '맞춤 해제'}
         title={fitting === 'width' ? '너비 맞춤 · 클릭하여 전체 맞춤' : fitting === 'all' ? '전체 맞춤 · 클릭하여 너비 맞춤' : '너비 맞춤'}
         data-fit={cards.length ? fitting : null} disabled={!cards.length}
-        onClick={() => updateLayout((old) => ({ ...old, fit: old.fit === 'width' ? 'all' : 'width' }))}>
+        onClick={() => updateLayout((old) => ({ ...old, fit: old.fit === 'width' ? 'all' : 'width', widthAnchor: undefined }))}>
         <MoveHorizontal size={15} /><Maximize size={15} />
       </button>
       <button className="icon-button" aria-label="배치 초기화" title="배치 초기화"
@@ -202,7 +205,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
         setLayout({ ...layout, left: layout.left + dx, top: layout.top + dy })
       }}
       onPointerDown={(event) => start(event, 'pan')} onPointerMove={move}
-      onLostPointerCapture={() => { drag.current = null }}>
+      onLostPointerCapture={() => { drag.current = null; setMovingCard(false) }}>
       {!cards.length && <p className="md-canvas-empty">표시할 내용이 없습니다.</p>}
       <div className="md-canvas-stage" style={{ transform: `translate(${-layout.left}px, ${-layout.top}px) scale(${layout.zoom})` }}>
         {cards.map((card) => {
