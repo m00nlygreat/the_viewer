@@ -14,12 +14,11 @@
 .md-canvas-bar button:hover, .md-canvas article > header button:hover { background: var(--control-active); }
 .md-canvas-scale { width: 48px; font-variant-numeric: tabular-nums; }
 .md-canvas-viewport {
-  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; cursor: grab;
+  flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: grab;
   background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 35%, transparent) 1px, transparent 1px);
-  background-attachment: local;
 }
 .md-canvas-empty { text-align: center; color: var(--text-muted); }
-.md-canvas-stage { position: relative; }
+.md-canvas-stage { position: relative; transform-origin: 0 0; }
 .md-canvas article {
   position: absolute; box-sizing: border-box; margin: 0 24px 24px 0; cursor: auto;
   background: var(--panel); color: var(--body); border: 1px solid var(--line); box-shadow: 0 3px 12px rgb(0 0 0 / 8%);

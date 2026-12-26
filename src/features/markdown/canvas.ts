@@ -57,11 +57,13 @@ export function initialLayout(cards: CanvasCard[], viewportWidth: number): Canva
 
 export function changeFrame(frame: Frame, action: 'move' | 'resize', dx: number, dy: number, zoom: number): Frame {
   if (action === 'resize') return { ...frame, width: Math.max(240, Math.min(1200, frame.width + dx / zoom)) }
-  return { ...frame, x: Math.max(0, frame.x + dx / zoom), y: Math.max(0, frame.y + dy / zoom) }
+  return { ...frame, x: frame.x + dx / zoom, y: frame.y + dy / zoom }
 }
 
-export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number): CanvasLayout {
+// left/top are signed screen pixels. The same world point moves from (x,y)
+// to (nextX,nextY) when a pinch also translates its midpoint.
+export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number, nextX = x, nextY = y): CanvasLayout {
   const zoom = Math.min(3, Math.max(0.25, scale))
   const ratio = zoom / layout.zoom
-  return { ...layout, zoom, left: Math.max(0, (layout.left + x) * ratio - x), top: Math.max(0, (layout.top + y) * ratio - y) }
+  return { ...layout, zoom, left: (layout.left + x) * ratio - nextX, top: (layout.top + y) * ratio - nextY }
 }

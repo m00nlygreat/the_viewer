@@ -35,12 +35,27 @@ describe('read-only markdown canvas', () => {
 
   it('scales pointer movement, bounds widths and preserves the zoom anchor', () => {
     const frame = { x: 20, y: 20, width: 360 }
-    expect(changeFrame(frame, 'move', 60, -30, 0.5)).toEqual({ x: 140, y: 0, width: 360 })
+    expect(changeFrame(frame, 'move', -60, -30, 0.5)).toEqual({ x: -100, y: -40, width: 360 })
     expect(changeFrame(frame, 'resize', 2000, 0, 1).width).toBe(1200)
     expect(changeFrame(frame, 'resize', -300, 0, 1).width).toBe(240)
     const layout = initialLayout(buildMarkdownCanvas('# Title').cards, 390)
     expect(layout.frames['section-0']!.width).toBe(350)
     expect(zoomAt(layout, 2, 100, 60)).toMatchObject({ zoom: 2, left: 100, top: 60 })
     expect(layout.zoom).toBe(1)
+  })
+
+  it('keeps a cursor fixed while zooming out past the origin and back', () => {
+    const layout = initialLayout([], 900)
+    const out = zoomAt(layout, 0.5, 600, 400)
+    expect(out).toMatchObject({ left: -300, top: -200 })
+    expect(zoomAt(out, 1, 600, 400)).toEqual(layout)
+  })
+
+  it('tracks a moving pinch midpoint even when the zoom limit is reached', () => {
+    const layout = { ...initialLayout([], 900), left: -450, top: -250 }
+    const next = zoomAt(layout, 5, 250, 150, 310, 175)
+    expect(next.zoom).toBe(3)
+    expect((next.left + 310) / next.zoom).toBe(-200)
+    expect((next.top + 175) / next.zoom).toBe(-100)
   })
 })
