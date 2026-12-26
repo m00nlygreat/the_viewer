@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { ChevronRight, GripVertical, Maximize, Minus, Plus, RotateCcw } from 'lucide-react'
-import { buildMarkdownCanvas, changeFrame, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react'
+import { ChevronRight, Copy, GripVertical, Maximize, Minus, Plus, RotateCcw } from 'lucide-react'
+import { buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
 import { useCanvasGestures } from './useCanvasGestures'
 import { MarkdownPreview } from './MarkdownPreview'
 import { LocalReferenceState, type MarkdownReferenceContext } from './localReferenceState'
@@ -11,13 +11,29 @@ interface Props {
   documentId: string
   revision: number
   source: string
+  onCopy: (text: string) => void
   context?: Omit<MarkdownReferenceContext, 'ownerText'>
 }
 
 // Retain only numeric view state across tab switches, never the Markdown text.
 const layouts = new Map<string, CanvasLayout>()
 
-export function MarkdownCanvas({ documentId, revision, source, context }: Props) {
+export function MarkdownCanvas({ documentId, revision, source, context, onCopy }: Props) {
+  const [modifier, setModifier] = useState(false)
+  useEffect(() => {
+    const update = (event: globalThis.KeyboardEvent | globalThis.PointerEvent) => setModifier(event.ctrlKey || event.metaKey)
+    const clear = () => setModifier(false)
+    window.addEventListener('keydown', update)
+    window.addEventListener('keyup', update)
+    window.addEventListener('pointerover', update)
+    window.addEventListener('blur', clear)
+    return () => {
+      window.removeEventListener('keydown', update)
+      window.removeEventListener('keyup', update)
+      window.removeEventListener('pointerover', update)
+      window.removeEventListener('blur', clear)
+    }
+  }, [])
   const { cards, definitions } = useMemo(() => buildMarkdownCanvas(source), [source])
   const [path, setPath] = useState<CanvasCard[]>([])
   const [referenceState] = useState(() => new LocalReferenceState())
@@ -38,13 +54,14 @@ export function MarkdownCanvas({ documentId, revision, source, context }: Props)
     folderId: null, generation: 0, ownerPath: '', ancestors: [], depth: 0, services: null,
     ...context, referenceState, instanceId: documentId + '/canvas/' + scope, ownerText: source
   }
-  return <section className="md-canvas" aria-label="마크다운 캔버스 · 읽기 전용">
+  return <section className={modifier ? 'md-canvas md-canvas-modifier' : 'md-canvas'} aria-label="마크다운 캔버스 · 읽기 전용">
     <CanvasScope key={scope} cards={current?.children ?? cards} definitions={definitions} context={previewContext}
-      path={path} onNavigate={setPath} scope={scope} />
+      path={path} onNavigate={setPath} onCopy={onCopy} scope={scope} />
   </section>
 }
 
 interface ScopeProps {
+  onCopy: Props['onCopy']
   cards: CanvasCard[]
   context: MarkdownReferenceContext
   definitions: MarkdownDefinitions
@@ -53,11 +70,16 @@ interface ScopeProps {
   scope: string
 }
 
-function CanvasScope({ cards, context, definitions, path, onNavigate, scope }: ScopeProps) {
+function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, scope }: ScopeProps) {
   const viewport = useRef<HTMLDivElement>(null)
-  const [layout, setLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
+  const [layout, updateLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
+  const [fitting, setFitting] = useState(() => !layouts.has(scope))
+  const setLayout = useCallback((next: SetStateAction<CanvasLayout>) => {
+    setFitting(false)
+    updateLayout(next)
+  }, [])
   const drag = useRef<{ id: number; x: number; y: number; action: 'move' | 'resize' | 'pan'; card: string; start: CanvasLayout } | null>(null)
-  const gridSize = layout.zoom * (layout.zoom < 0.5 ? 48 : 24)
+  const gridSize = layout.zoom * 24 * Math.max(1, 2 ** Math.ceil(Math.log2(0.5 / layout.zoom)))
   const [front, setFront] = useState('')
   const cursor = useCanvasGestures(viewport, setLayout, drag)
   const latest = useRef(layout)
@@ -74,22 +96,21 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, scope }: S
     setLayout((old) => zoomAt(old, old.zoom * factor, x, y))
   }
 
-  function fit() {
+  // Previews, fonts and local images can change card height after mount.
+  useLayoutEffect(() => {
+    if (!fitting || !cards.length) return
     const element = viewport.current!
-    if (!cards.length) return
-    let left = Infinity
-    let top = Infinity
-    let right = -Infinity
-    let bottom = -Infinity
-    for (const card of element.querySelectorAll<HTMLElement>('.md-canvas-stage > article')) {
-      left = Math.min(left, card.offsetLeft)
-      top = Math.min(top, card.offsetTop)
-      right = Math.max(right, card.offsetLeft + card.offsetWidth)
-      bottom = Math.max(bottom, card.offsetTop + card.offsetHeight)
-    }
-    const zoom = Math.max(0.25, Math.min(1, (element.clientWidth - 40) / (right - left), (element.clientHeight - 40) / (bottom - top)))
-    setLayout({ ...layout, zoom, left: ((left + right) * zoom - element.clientWidth) / 2, top: ((top + bottom) * zoom - element.clientHeight) / 2 })
-  }
+    const articles = element.querySelectorAll<HTMLElement>('.md-canvas-stage > article')
+    const observer = new ResizeObserver(() => {
+      const view = fitCanvas(element.clientWidth, element.clientHeight, Array.from(articles, (card) => ({
+        x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight
+      })))
+      if (view) updateLayout((old) => ({ ...old, ...view }))
+    })
+    observer.observe(element)
+    for (const article of articles) observer.observe(article)
+    return () => observer.disconnect()
+  }, [cards, fitting])
 
   function reveal(index: number) {
     const element = viewport.current!
@@ -147,9 +168,10 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, scope }: S
       <button className="icon-button" aria-label="축소" disabled={layout.zoom <= 0.25} onClick={() => zoom(1 / 1.2)}><Minus size={15} /></button>
       <button className="md-canvas-scale" title="100%로 보기" onClick={() => zoom(1 / layout.zoom)}>{Math.round(layout.zoom * 100)}%</button>
       <button className="icon-button" aria-label="확대" disabled={layout.zoom >= 3} onClick={() => zoom(1.2)}><Plus size={15} /></button>
-      <button className="icon-button" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={fit}><Maximize size={15} /></button>
+      <button className="icon-button" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={() => setFitting(true)}><Maximize size={15} /></button>
       <button className="icon-button" aria-label="배치 초기화" title="배치 초기화" onClick={() => {
-        setLayout(initialLayout(cards, viewport.current!.clientWidth))
+        updateLayout(initialLayout(cards, viewport.current!.clientWidth))
+        setFitting(true)
       }}><RotateCcw size={15} /></button>
     </div>
     <div className="md-canvas-viewport" tabIndex={0} ref={viewport} style={{
@@ -178,20 +200,22 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, scope }: S
       <div className="md-canvas-stage" style={{ transform: `translate(${-layout.left}px, ${-layout.top}px) scale(${layout.zoom})` }}>
         {cards.map((card) => {
           const frame = layout.frames[card.id]!
-          return <article key={card.id} aria-label={card.title} onPointerDown={() => setFront(card.id)}
+          return <article key={card.id} data-enterable={card.children ? true : undefined} aria-label={card.title} onPointerDown={() => setFront(card.id)}
             onClick={(event) => {
               if (!card.children || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
-              if ((event.target as Element).closest('a, button, input, select, textarea, [role="button"]')) return
+              if ((event.target as Element).closest('a, button:not(.md-canvas-grip), input, select, textarea, [role="button"]')) return
               onNavigate([...path, card])
             }}
             style={{ left: frame.x, top: frame.y, width: frame.width, zIndex: front === card.id ? 1 : 0 }}>
             <header>
               <button className="md-canvas-grip" aria-label={card.title + ' 이동'} title="드래그 또는 방향키로 이동"
-                onPointerDown={(event) => start(event, 'move', card.id)} onKeyDown={(event) => nudge(event, card.id, 'move')}>
+                onPointerDown={(event) => { if (!card.children || !(event.ctrlKey || event.metaKey)) start(event, 'move', card.id) }} onKeyDown={(event) => nudge(event, card.id, 'move')}>
                 <GripVertical size={15} /><span>{card.title}</span>
               </button>
-              {card.children && <button className="md-canvas-enter" aria-label={card.title + ' 하위 보기'}
-                onClick={() => onNavigate([...path, card])}>하위 보기 <ChevronRight size={14} /></button>}
+              <button className="md-canvas-copy" aria-label={card.title + ' 마크다운 복사'} title="마크다운 복사"
+                onClick={() => onCopy(card.source)}><Copy size={14} /></button>
+              {card.children && <button className="md-canvas-enter" aria-label={card.title + ' 하위 보기'} title="하위 보기 (Ctrl/Cmd + 클릭)"
+                onClick={() => onNavigate([...path, card])}><ChevronRight size={17} /></button>}
             </header>
             <MarkdownPreview source={card.source} definitions={card.id === 'yaml' ? undefined : definitions}
               context={{ ...context, instanceId: context.instanceId + '/' + card.id }} ancestors={context.ancestors} depth={context.depth} />

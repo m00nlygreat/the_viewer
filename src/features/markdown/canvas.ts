@@ -55,6 +55,22 @@ export function initialLayout(cards: CanvasCard[], viewportWidth: number): Canva
   return { frames, zoom: 1, left: 0, top: 0 }
 }
 
+export function fitCanvas(width: number, height: number, cards: Iterable<Frame & { height: number }>) {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const card of cards) {
+    left = Math.min(left, card.x)
+    top = Math.min(top, card.y)
+    right = Math.max(right, card.x + card.width)
+    bottom = Math.max(bottom, card.y + card.height)
+  }
+  if (right <= left || bottom <= top || width <= 40 || height <= 40) return null
+  const zoom = Math.min(1, (width - 40) / (right - left), (height - 40) / (bottom - top))
+  return { zoom, left: ((left + right) * zoom - width) / 2, top: ((top + bottom) * zoom - height) / 2 }
+}
+
 export function changeFrame(frame: Frame, action: 'move' | 'resize', dx: number, dy: number, zoom: number): Frame {
   if (action === 'resize') return { ...frame, width: Math.max(240, Math.min(1200, frame.width + dx / zoom)) }
   return { ...frame, x: frame.x + dx / zoom, y: frame.y + dy / zoom }
@@ -63,7 +79,8 @@ export function changeFrame(frame: Frame, action: 'move' | 'resize', dx: number,
 // left/top are signed screen pixels. The same world point moves from (x,y)
 // to (nextX,nextY) when a pinch also translates its midpoint.
 export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number, nextX = x, nextY = y): CanvasLayout {
-  const zoom = Math.min(3, Math.max(0.25, scale))
+  // Fit can place a large document below the manual zoom range.
+  const zoom = Math.min(3, Math.max(Math.min(layout.zoom, 0.25), scale))
   const ratio = zoom / layout.zoom
   return { ...layout, zoom, left: (layout.left + x) * ratio - nextX, top: (layout.top + y) * ratio - nextY }
 }

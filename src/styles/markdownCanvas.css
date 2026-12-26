@@ -15,7 +15,7 @@
 .md-canvas-scale { width: 48px; font-variant-numeric: tabular-nums; }
 .md-canvas-viewport {
   flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: grab;
-  background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 35%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 16%, transparent) 1px, transparent 1px);
 }
 .md-canvas-empty { text-align: center; color: var(--text-muted); }
 .md-canvas-stage { position: relative; transform-origin: 0 0; }
@@ -24,10 +24,12 @@
   background: var(--panel); color: var(--body); border: 1px solid var(--line); box-shadow: 0 3px 12px rgb(0 0 0 / 8%);
 }
 .md-canvas article:focus-within { border-color: var(--accent); }
+.md-canvas-modifier article[data-enterable], .md-canvas-modifier article[data-enterable] .md-canvas-grip { cursor: pointer; }
 .md-canvas article > header { padding: 2px 6px; border-bottom: 1px solid var(--line); background: var(--sidebar); }
 .md-canvas-grip { flex: 1; cursor: grab; }
 .md-canvas-grip span { overflow: hidden; text-overflow: ellipsis; }
-.md-canvas-grip svg, .md-canvas-enter { flex: none; }
+.md-canvas-grip svg, .md-canvas-enter, .md-canvas-copy { flex: none; }
+.md-canvas article > header :is(.md-canvas-enter, .md-canvas-copy) { display: grid; place-items: center; width: 30px; height: 30px; cursor: pointer; }
 .md-canvas-grip, .md-canvas-resize { touch-action: none; user-select: none; }
 .md-canvas-grip:active, .md-canvas-viewport:active { cursor: grabbing; }
 .md-canvas-resize { position: absolute; right: -5px; top: 0; bottom: 0; width: 10px; padding: 0; cursor: ew-resize; background: transparent; }

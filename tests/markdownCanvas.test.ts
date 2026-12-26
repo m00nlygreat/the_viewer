@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMarkdownCanvas, changeFrame, initialLayout, zoomAt } from '../src/features/markdown/canvas'
+import { buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt } from '../src/features/markdown/canvas'
 import { renderMarkdownMarkup } from '../src/domain/markdown'
 
 describe('read-only markdown canvas', () => {
@@ -49,6 +49,22 @@ describe('read-only markdown canvas', () => {
     const out = zoomAt(layout, 0.5, 600, 400)
     expect(out).toMatchObject({ left: -300, top: -200 })
     expect(zoomAt(out, 1, 600, 400)).toEqual(layout)
+  })
+
+  it('centers the combined bounds on both axes without enlarging small cards', () => {
+    expect(fitCanvas(800, 600, [
+      { x: -100, y: 50, width: 200, height: 100 },
+      { x: 150, y: -100, width: 250, height: 400 }
+    ])).toEqual({ left: -250, top: -200, zoom: 1 })
+    expect(fitCanvas(800, 600, [])).toBeNull()
+  })
+
+  it('fits the entire layout even below the normal zoom range', () => {
+    const view = fitCanvas(440, 640, [{ x: 0, y: 0, width: 4000, height: 1000 }])!
+    expect(view).toEqual({ left: -20, top: -270, zoom: 0.1 })
+    const layout = { ...view, frames: {} }
+    expect(zoomAt(layout, 0.12, 220, 320).zoom).toBe(0.12)
+    expect(zoomAt(layout, 0.1, 220, 320)).toEqual(layout)
   })
 
   it('tracks a moving pinch midpoint even when the zoom limit is reached', () => {

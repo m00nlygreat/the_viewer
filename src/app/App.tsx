@@ -44,7 +44,7 @@ import { DocumentWriteQueue } from '../platform/documentWriteQueue'
 import { FilePicker, type FilePickerHandle } from '../platform/FilePicker'
 import type { PickedFile } from '../platform/fileTypes'
 import { isChromeExtensionCheckSupported, isTheViewerExtensionInstalled } from '../platform/chromeExtension'
-import { downloadLocalBlob, downloadLocalFile, readClipboardText, readDroppedItems, readPickedFileBytes, receiveLaunchedFiles, saveLocalFile, shareLocalBlob, shareLocalFile, supportsFileHandlePicker } from '../platform/browserFiles'
+import { downloadLocalBlob, downloadLocalFile, readClipboardText, readDroppedItems, readPickedFileBytes, receiveLaunchedFiles, saveLocalFile, shareLocalBlob, shareLocalFile, supportsFileHandlePicker, writeClipboardText } from '../platform/browserFiles'
 import { commitExtensionFile, parseRelayRoute, receiveExtensionFile, RelayTransferError, restoreLegacySnapshot, type ReceivedExtensionFile, type RelayRoute } from '../platform/pwa/extensionRelay'
 import { continueWithoutRuntimeAssetGroup, ensureRuntimeAssetGroup, getRuntimeAssetProgress, retryRuntimeAssetGroup, subscribeRuntimeAssetProgress } from '../platform/pwa/runtimeAssets'
 import { CSV_POLICY, maxMemoryCsvBytes } from '../domain/csv-views/policy'
@@ -1581,7 +1581,8 @@ export function App() {
               {activeDocument.parseState === 'ready' && activeDocument.diagnostics.some((item) => item.severity === 'warning') && <div className="inline-warning" role="status">진단 {activeDocument.diagnostics.filter((item) => item.severity === 'warning').length}개 · {activeDocument.diagnostics.find((item) => item.severity === 'warning')?.message}</div>}
               <FeatureLoadBoundary key={activeDocument.id} fileName={activeDocument.name} sourceText={activeDocument.text}>
                 <Suspense fallback={null}>
-                  {canvas ? <MarkdownCanvas key={activeDocument.revision} documentId={activeDocument.id} revision={activeDocument.revision} source={activeDocument.text} context={markdownContext} />
+                  {canvas ? <MarkdownCanvas key={activeDocument.revision} documentId={activeDocument.id} revision={activeDocument.revision} source={activeDocument.text} context={markdownContext}
+                    onCopy={(text) => { void writeClipboardText(text).then(() => notify('카드의 마크다운을 복사했습니다.', 'success'), () => notify('카드를 클립보드에 복사하지 못했습니다.', 'error')) }} />
                     : activeDocument.format === 'csv' && activeDocument.parseState === 'ready' && activeDocument.modelRevision === activeDocument.revision
                     ? <CsvViewWorkspace document={activeDocument} defaultContent={activeDocument.mode === 'view' && !activeDocument.contentKind ? <ViewerZoom>{renderActiveDocument(activeDocument)}</ViewerZoom> : renderActiveDocument(activeDocument)} onModeChange={setMode} onError={(message) => notify(message, 'error')} onReconnect={() => pickFiles('csv')} />
                     : activeDocument.mode === 'view' && !activeDocument.contentKind && !isBlockEditorFormat(activeDocument.format) ? <ViewerZoom>{renderActiveDocument(activeDocument)}</ViewerZoom> : renderActiveDocument(activeDocument)}
