@@ -3,7 +3,7 @@ import { ChevronRight, Copy, GripVertical, Maximize, Minus, MoveHorizontal, Plus
 import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
 import { useCanvasGestures } from './useCanvasGestures'
 import { MarkdownPreview } from './MarkdownPreview'
-import { LocalReferenceState, type MarkdownReferenceContext } from './localReferenceState'
+import { LocalReferenceState, type MarkdownEmbedTarget, type MarkdownReferenceContext } from './localReferenceState'
 import type { MarkdownDefinitions } from '../../domain/markdown'
 import '../../styles/markdownCanvas.css'
 
@@ -17,6 +17,13 @@ interface Props {
 
 // Retain only layout and fit mode across tab switches, never the Markdown text.
 const layouts = new Map<string, CanvasLayout>()
+
+interface CanvasStep {
+  id: string
+  title: string
+  children?: CanvasCard[]
+  embed?: MarkdownEmbedTarget
+}
 
 export function MarkdownCanvas({ documentId, revision, source, context, onCopy }: Props) {
   const [modifier, setModifier] = useState(false)
@@ -34,8 +41,11 @@ export function MarkdownCanvas({ documentId, revision, source, context, onCopy }
       window.removeEventListener('blur', clear)
     }
   }, [])
-  const { cards, definitions } = useMemo(() => buildMarkdownCanvas(source), [source])
-  const [path, setPath] = useState<CanvasCard[]>([])
+  const [path, setPath] = useState<CanvasStep[]>([])
+  const embeds = path.flatMap((step) => step.embed ? [step.embed] : [])
+  const activeEmbed = embeds.at(-1)
+  const currentSource = activeEmbed?.source ?? source
+  const { cards, definitions } = useMemo(() => buildMarkdownCanvas(currentSource), [currentSource])
   const [referenceState] = useState(() => new LocalReferenceState())
   useEffect(() => {
     function back(event: globalThis.KeyboardEvent) {
@@ -49,14 +59,26 @@ export function MarkdownCanvas({ documentId, revision, source, context, onCopy }
     return () => window.removeEventListener('keydown', back)
   }, [])
   const current = path.at(-1)
-  const scope = documentId + '/' + revision + '/' + (current?.id ?? 'root')
+  const scope = JSON.stringify([documentId, revision, ...path.map((item) => item.id)])
+  const onEnterEmbed = useCallback((embed: MarkdownEmbedTarget) => {
+    const name = embed.path.split('/').pop() || '문서'
+    const title = embed.fragment ? name + '#' + embed.fragment : name
+    const id = JSON.stringify([embed.path, embed.revision, embed.fragment, embed.from])
+    setPath((items) => [...items, { id, title, embed }])
+  }, [])
   const previewContext: MarkdownReferenceContext = {
-    folderId: null, generation: 0, ownerPath: '', ancestors: [], depth: 0, services: null,
-    ...context, referenceState, instanceId: documentId + '/canvas/' + scope, ownerText: source
+    folderId: null, generation: 0, services: null,
+    ...context, referenceState, instanceId: documentId + '/canvas/' + scope,
+    ownerText: activeEmbed?.text ?? source,
+    ownerPath: activeEmbed?.path ?? context?.ownerPath ?? '',
+    depth: (context?.depth ?? 0) + embeds.length,
+    ancestors: [...(context?.ancestors ?? []), ...embeds.map((embed) => ({
+      folderId: context?.folderId ?? '', path: embed.path, fragment: embed.fragment ?? ''
+    }))]
   }
   return <section className={modifier ? 'md-canvas md-canvas-modifier' : 'md-canvas'} aria-label="마크다운 캔버스 · 읽기 전용">
     <CanvasScope key={scope} cards={current?.children ?? cards} definitions={definitions} context={previewContext}
-      path={path} onNavigate={setPath} onCopy={onCopy} scope={scope} />
+      path={path} onNavigate={setPath} onEnterEmbed={onEnterEmbed} onCopy={onCopy} scope={scope} />
   </section>
 }
 
@@ -65,12 +87,13 @@ interface ScopeProps {
   cards: CanvasCard[]
   context: MarkdownReferenceContext
   definitions: MarkdownDefinitions
-  path: CanvasCard[]
-  onNavigate: (path: CanvasCard[]) => void
+  path: CanvasStep[]
+  onNavigate: (path: CanvasStep[]) => void
+  onEnterEmbed: (target: MarkdownEmbedTarget) => void
   scope: string
 }
 
-function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, scope }: ScopeProps) {
+function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmbed, onCopy, scope }: ScopeProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [layout, updateLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
   const fitting = layout.fit
@@ -163,7 +186,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
     <div className="md-canvas-bar">
       <nav aria-label="캔버스 탐색 경로">
         <button onClick={() => onNavigate([])}>문서 전체</button>
-        {path.map((item, index) => <span key={item.id}><ChevronRight size={14} />
+        {path.map((item, index) => <span key={index + ':' + item.id}><ChevronRight size={14} />
           <button title={item.title} onClick={() => onNavigate(path.slice(0, index + 1))}>{item.title}</button>
         </span>)}
       </nav>
@@ -213,7 +236,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
           return <article key={card.id} data-enterable={card.children ? true : undefined} aria-label={card.title} onPointerDown={() => setFront(card.id)}
             onClick={(event) => {
               if (!card.children || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
-              if ((event.target as Element).closest('a, button:not(.md-canvas-grip), input, select, textarea, [role="button"]')) return
+              if ((event.target as Element).closest('.markdown-preview-reference, .blocked-image, a, button:not(.md-canvas-grip), input, select, textarea, [role="button"]')) return
               onNavigate([...path, card])
             }}
             style={{ left: frame.x, top: frame.y, width: frame.width, zIndex: front === card.id ? 1 : 0 }}>
@@ -227,7 +250,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onCopy, sc
               {card.children && <button className="md-canvas-enter" aria-label={card.title + ' 하위 보기'} title="하위 보기 (Ctrl/Cmd + 클릭)"
                 onClick={() => onNavigate([...path, card])}><ChevronRight size={17} /></button>}
             </header>
-            <MarkdownPreview source={card.source} definitions={card.id === 'yaml' ? undefined : definitions}
+            <MarkdownPreview source={card.source} definitions={card.id === 'yaml' ? undefined : definitions} onEnterEmbed={onEnterEmbed}
               context={{ ...context, instanceId: context.instanceId + '/' + card.id }} ancestors={context.ancestors} depth={context.depth} />
             <button className="md-canvas-resize" aria-label={card.title + ' 폭 조절'} title="드래그 또는 좌우 방향키로 폭 조절"
               onPointerDown={(event) => start(event, 'resize', card.id)} onKeyDown={(event) => nudge(event, card.id, 'resize')} />

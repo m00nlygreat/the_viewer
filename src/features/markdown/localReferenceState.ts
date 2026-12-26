@@ -10,6 +10,11 @@ export type MarkdownReferenceResolution =
   | { status: 'file'; path: FolderPath; name: string; mimeType: string; size: number; supported: boolean }
   | { status: 'error'; kind: 'blocked' | 'invalid' | 'missing' | 'ambiguous' | 'incomplete' | 'permission-denied'; message: string; choices?: FolderPath[] }
 
+export type MarkdownEmbedTarget = Extract<MarkdownReferenceResolution, { status: 'markdown' }> & {
+  source: string
+  from: number
+}
+
 export interface MarkdownReferenceServices {
   resolveReference: (ownerPath: FolderPath, ownerText: string, reference: string, syntax: MarkdownReferenceSyntax, generation: number, signal: AbortSignal) => Promise<MarkdownReferenceResolution>
   acquireImage: (path: FolderPath, generation: number, signal: AbortSignal) => Promise<{ url: string; release: () => void }>

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MarkdownReference } from '../src/domain/markdownReferences'
 import { LocalReferenceWidgetView } from '../src/features/markdown/LocalReferenceWidget'
 import { MarkdownPreview } from '../src/features/markdown/MarkdownPreview'
+import { MarkdownCanvas } from '../src/features/markdown/MarkdownCanvas'
 import { LocalReferenceState, type MarkdownReferenceContext, type MarkdownReferenceServices } from '../src/features/markdown/localReferenceState'
 import { createPreviewReferenceIndex } from '../src/features/markdown/previewReferenceIndex'
 
@@ -35,14 +36,56 @@ function referenceServices(resolveReference: MarkdownReferenceServices['resolveR
   }
 }
 
-afterEach(() => {
-  if (root) act(() => root!.unmount())
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount())
+  vi.unstubAllGlobals()
   host?.remove()
   root = undefined
   host = undefined
 })
 
 describe('Markdown preview reference indexing', () => {
+  it('enters only direct Markdown embeds and restores the canvas path one step at a time', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    const services = referenceServices(async (owner, _text, target) => {
+      if (target === 'outer.md') return { status: 'markdown', path: 'notes/outer.md', text: '# Outer\n![](inner.md#Part)', revision: 1 }
+      if (owner === 'notes/outer.md' && target === 'inner.md#Part') {
+        return { status: 'markdown', path: 'notes/inner.md', text: '# Part\nDetails\n# Other\nHidden', fragment: 'Part', revision: 1 }
+      }
+      return { status: 'error', kind: 'missing', message: 'missing' }
+    })
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () => root!.render(createElement(MarkdownCanvas, {
+      documentId: 'index', revision: 1, source: '# Root\n![[outer.md]]', onCopy: vi.fn(),
+      context: { services, referenceState: new LocalReferenceState(), instanceId: 'index', folderId: 'folder',
+        generation: 1, ownerPath: 'index.md', ancestors: [], depth: 0 }
+    })))
+    const path = () => Array.from(host!.querySelectorAll('nav button'), (item) => item.textContent)
+    const enter = async (selector: string, meta = false) => {
+      await act(async () => {
+        host!.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: !meta, metaKey: meta }))
+      })
+    }
+    const back = async () => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' })) })
+    }
+    await enter('.local-reference-markdown-embed .local-reference-markdown-embed h1')
+    expect(path()).toEqual(['문서 전체'])
+    await enter('.local-reference-markdown-embed h1')
+    expect(path()).toEqual(['문서 전체', 'outer.md'])
+    await enter('.local-reference-embed-toggle', true)
+    expect(path()).toEqual(['문서 전체', 'outer.md', 'inner.md#Part'])
+    expect(host.textContent).toContain('Details')
+    expect(host.textContent).not.toContain('Hidden')
+    expect(services.openFile).not.toHaveBeenCalled()
+    await back()
+    expect(path()).toEqual(['문서 전체', 'outer.md'])
+    await back()
+    expect(path()).toEqual(['문서 전체'])
+  })
+
   async function preview(source: string, services: MarkdownReferenceServices | null) {
     host = document.createElement('div')
     document.body.append(host)

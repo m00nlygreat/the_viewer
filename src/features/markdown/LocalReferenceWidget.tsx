@@ -4,14 +4,20 @@ import { WidgetType, type EditorView } from '@codemirror/view'
 import { Download, ExternalLink, FileText } from 'lucide-react'
 import { markdownLinkAttributes } from '../../domain/markdown'
 import { isMarkdownEmbed as targetsMarkdown, selectMarkdownFragment, type MarkdownReference } from '../../domain/markdownReferences'
-import type { MarkdownReferenceContext, MarkdownReferenceResolution } from './localReferenceState'
+import type { MarkdownEmbedTarget, MarkdownReferenceContext, MarkdownReferenceResolution } from './localReferenceState'
 import { EmbedError } from '../../components/EmbedError'
 import { MarkdownPreview } from './MarkdownPreview'
 import { renderWidgetRoot, unmountWidgetRoot } from '../../components/reactWidgetRoot'
 import type { RefObject } from 'react'
 import { markdownReferenceKey } from './localReferenceState'
 
-export interface Props { reference: MarkdownReference; context: MarkdownReferenceContext; onMeasure?: () => void; onEditSource?: () => void }
+export interface Props {
+  reference: MarkdownReference
+  context: MarkdownReferenceContext
+  onMeasure?: () => void
+  onEditSource?: () => void
+  onEnterEmbed?: (target: MarkdownEmbedTarget) => void
+}
 
 export class LocalReferenceWidget extends WidgetType {
   constructor(private readonly reference: MarkdownReference, private readonly context: RefObject<MarkdownReferenceContext | null>) { super() }
@@ -44,7 +50,7 @@ export class LocalReferenceWidget extends WidgetType {
   }
 }
 
-export function LocalReferenceWidgetView({ reference, context, onMeasure, onEditSource }: Props) {
+export function LocalReferenceWidgetView({ reference, context, onMeasure, onEditSource, onEnterEmbed }: Props) {
   const [resolved, setResolution] = useState<MarkdownReferenceResolution | null>(null)
   const occurrenceKey = markdownReferenceKey(context.instanceId, reference)
   const isEmbed = reference.kind === 'image' || reference.kind === 'obsidian-embed'
@@ -58,6 +64,7 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   const embedFileName = markdownEmbedFileName(reference, resolution)
   const [expanded, setExpanded] = useState(() => context.referenceState.isExpanded(occurrenceKey, isEmbed))
   const [openRequested, setOpenRequested] = useState(false)
+  const [enterRequested, setEnterRequested] = useState(false)
   const toggleButton = useRef<HTMLButtonElement>(null)
   const previousExpanded = useRef(expanded)
   const [imageUrl, setImageUrl] = useState('')
@@ -72,6 +79,32 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
     ? resolutionPath + (fragment ? '#' + fragment : '')
     : reference.target + (reference.fragment ? '#' + reference.fragment : '')
   const collapsible = isEmbed && (resolution?.status === 'markdown' || (documentEmbed && resolution?.status !== 'image' && resolution?.status !== 'file'))
+  const embed = useMemo<MarkdownEmbedTarget | null>(() => {
+    if (!isEmbed || resolution?.status !== 'markdown' || cycle || context.depth >= 8) return null
+    const selected = resolution.fragment ? selectMarkdownFragment(resolution.text, resolution.fragment) : { from: 0, to: resolution.text.length }
+    return selected ? { ...resolution, source: resolution.text.slice(selected.from, selected.to), from: reference.from } : null
+  }, [isEmbed, resolution, cycle, context.depth, reference.from])
+  const canEnter = !!onEnterEmbed && collapsible && (!!embed || (!resolution && !!context.services && context.depth < 8))
+  useEffect(() => {
+    if (!enterRequested || !resolution) return
+    setEnterRequested(false)
+    if (embed) onEnterEmbed?.(embed)
+  }, [enterRequested, resolution, embed, onEnterEmbed])
+
+  function enterEmbed(event: React.MouseEvent<HTMLDivElement>) {
+    if (!canEnter || !(event.ctrlKey || event.metaKey) || !(event.target instanceof Element)) return
+    const origin = event.target
+    if (origin.closest('.markdown-preview-reference') !== event.currentTarget.parentElement) return
+    if (origin.closest('a, button:not(.local-reference-embed-toggle), input, select, textarea, [role="button"]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (embed) onEnterEmbed?.(embed)
+    else {
+      // A collapsed embed may not have been read yet. Keep its saved fold state.
+      setExpanded(true)
+      setEnterRequested(true)
+    }
+  }
   const referenceError = resolution?.status === 'error' && <EmbedError path={displayPath} message={resolution.message}>
     {resolution.choices?.map((path) => <button key={path} type="button" onClick={() => context.services?.openFile(path)}>{path}</button>)}
   </EmbedError>
@@ -181,17 +214,17 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   else if (resolution.status === 'error') body = referenceError
   else if (resolution.status === 'image' && imageError) body = <EmbedError path={displayPath} message={imageError} />
   else if (resolution.status === 'markdown') {
-    const selected = resolution.fragment ? selectMarkdownFragment(resolution.text, resolution.fragment) : { from: 0, to: resolution.text.length, kind: 'heading' as const }
-    if (!selected) body = <EmbedError path={displayPath} message="참조한 제목 또는 블록을 찾지 못했습니다." />
+    if (!embed) body = <EmbedError path={displayPath} message="참조한 제목 또는 블록을 찾지 못했습니다." />
     else {
       const nextAncestors = [...context.ancestors, { folderId: context.folderId ?? '', path: resolution.path, fragment: resolution.fragment ?? '' }]
-      body = <MarkdownPreview source={resolution.text.slice(selected.from, selected.to)} context={{ ...context, instanceId: `${context.instanceId}/${reference.from}:${reference.to}`, ownerPath: resolution.path, ownerText: resolution.text, ancestors: nextAncestors, depth: context.depth + 1 }} ancestors={nextAncestors} depth={context.depth + 1} />
+      body = <MarkdownPreview source={embed.source} context={{ ...context, instanceId: `${context.instanceId}/${reference.from}:${reference.to}`, ownerPath: resolution.path, ownerText: resolution.text, ancestors: nextAncestors, depth: context.depth + 1 }} ancestors={nextAncestors} depth={context.depth + 1} />
     }
   } else if (resolution.status === 'image') body = <p className="local-reference-message">이미지: {resolution.path} <button type="button" className="subtle-button" onClick={() => context.services?.downloadFile(resolution.path)}><Download size={12} /> 다운로드</button></p>
   else body = <div className="local-reference-file"><FileText size={15} /><span><strong>{resolution.name}</strong><small>{resolution.mimeType || '파일'} · {resolution.size.toLocaleString()}바이트</small></span>{resolution.supported && <button type="button" className="secondary-button" onClick={() => context.services?.openFile(resolution.path)}>뷰어에서 열기</button>}<button type="button" className="icon-button" aria-label="다운로드" onClick={() => context.services?.downloadFile(resolution.path)}><Download size={13} /></button></div>
 
   if (!collapsible) return <div className="local-reference-static-embed">{body}</div>
   return <div className={`local-reference-markdown-embed ${expanded ? 'local-reference-expanded' : 'local-reference-markdown-embed-collapsed'}`}
+    data-enterable={canEnter || undefined} onClickCapture={canEnter ? enterEmbed : undefined}
     onDoubleClick={onEditSource ? editSource : undefined}>
     <button ref={toggleButton} type="button" className="local-reference-embed-toggle" aria-expanded={expanded}
       aria-label={`${embedFileName} ${expanded ? '접기' : '펼치기'}`} aria-keyshortcuts={onEditSource ? 'Shift+Enter F2' : undefined}

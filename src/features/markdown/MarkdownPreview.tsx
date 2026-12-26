@@ -2,16 +2,23 @@ import { useEffect, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { renderMarkdownMarkup, markdownLinkAttributes, type MarkdownDefinitions } from '../../domain/markdown'
 import { collectMarkdownReferences, isMarkdownEmbed, prepareObsidianReferences } from '../../domain/markdownReferences'
-import type { MarkdownReferenceContext } from './localReferenceState'
+import type { MarkdownEmbedTarget, MarkdownReferenceContext } from './localReferenceState'
 import { markdownReferenceKey } from './localReferenceState'
 import { parseLocalReference } from '../../domain/folderPaths'
 import { LocalReferenceWidgetView } from './LocalReferenceWidget'
 import { renderWidgetRoot, unmountWidgetRoot } from '../../components/reactWidgetRoot'
 import { createPreviewReferenceIndex } from './previewReferenceIndex'
 
-interface Props { source: string; context: MarkdownReferenceContext; ancestors: MarkdownReferenceContext['ancestors']; depth: number; definitions?: MarkdownDefinitions }
+interface Props {
+  source: string
+  context: MarkdownReferenceContext
+  ancestors: MarkdownReferenceContext['ancestors']
+  depth: number
+  definitions?: MarkdownDefinitions
+  onEnterEmbed?: (target: MarkdownEmbedTarget) => void
+}
 
-export function MarkdownPreview({ source, context, ancestors, depth, definitions }: Props) {
+export function MarkdownPreview({ source, context, ancestors, depth, definitions, onEnterEmbed }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef(new Map<string, HTMLSpanElement>())
   const contextRef = useRef(context)
@@ -43,7 +50,8 @@ export function MarkdownPreview({ source, context, ancestors, depth, definitions
       const entry = mounted.current.get(key)
       if (entry) placeholder.replaceWith(entry)
       else mounted.current.set(key, placeholder)
-      renderWidgetRoot(entry ?? placeholder, <LocalReferenceWidgetView reference={reference} context={{ ...currentContext, ancestors: currentAncestors, depth: currentDepth }} />)
+      renderWidgetRoot(entry ?? placeholder, <LocalReferenceWidgetView reference={reference} onEnterEmbed={onEnterEmbed}
+        context={{ ...currentContext, ancestors: currentAncestors, depth: currentDepth }} />)
     }
     for (const link of Array.from(template.content.querySelectorAll('a[href]'))) {
       const href = link.getAttribute('href') ?? ''
@@ -77,7 +85,7 @@ export function MarkdownPreview({ source, context, ancestors, depth, definitions
       unmountWidgetRoot(entry)
       mounted.current.delete(key)
     }
-  }, [ancestorKey, context.folderId, context.generation, context.instanceId, context.ownerPath, context.ownerText, context.referenceState, context.services, depth, source, definitions])
+  }, [ancestorKey, context.folderId, context.generation, context.instanceId, context.ownerPath, context.ownerText, context.referenceState, context.services, depth, source, definitions, onEnterEmbed])
   useEffect(() => () => {
     for (const entry of mounted.current.values()) unmountWidgetRoot(entry)
     mounted.current.clear()
