@@ -22,7 +22,7 @@
   color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel));
 }
 .md-canvas-viewport {
-  flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: grab;
+  flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: default;
   background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 16%, transparent) 1px, transparent 1px);
 }
 .md-canvas-empty { text-align: center; color: var(--text-muted); }
@@ -41,7 +41,10 @@
 .md-canvas-grip svg, .md-canvas-enter, .md-canvas-copy { flex: none; }
 .md-canvas article > header :is(.md-canvas-enter, .md-canvas-copy) { display: grid; place-items: center; width: 30px; height: 30px; cursor: pointer; }
 .md-canvas-grip, .md-canvas-resize { touch-action: none; user-select: none; }
-.md-canvas-grip:active, .md-canvas-viewport:active { cursor: grabbing; }
+.md-canvas-viewport[data-space]:not([data-drag]) { cursor: grab; }
+.md-canvas-viewport[data-drag="move"], .md-canvas-viewport[data-drag="pan"] { cursor: grabbing; }
+.md-canvas-viewport[data-drag="resize"] { cursor: ew-resize; }
+.md-canvas-viewport:is([data-space], [data-drag]) * { cursor: inherit !important; }
 .md-canvas-resize { position: absolute; right: -5px; top: 0; bottom: 0; width: 10px; padding: 0; cursor: ew-resize; background: transparent; }
 .md-canvas-resize:hover, .md-canvas-resize:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .md-canvas article > .local-markdown-preview { padding: 18px; font-size: 15px; line-height: 1.7; }

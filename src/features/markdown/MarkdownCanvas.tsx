@@ -100,10 +100,38 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
   const setLayout = useCallback((next: SetStateAction<CanvasLayout>) => {
     updateLayout((old) => applyCanvasInteraction(old, typeof next === 'function' ? next(old) : next))
   }, [])
-  const drag = useRef<{ id: number; x: number; y: number; action: 'move' | 'resize' | 'pan'; card: string; start: CanvasLayout } | null>(null)
+  type Action = 'move' | 'resize' | 'pan'
+  const drag = useRef<{ id: number; x: number; y: number; action: Action; card: string; start: CanvasLayout; requiresSpace: boolean } | null>(null)
   const gridSize = layout.zoom * 24 * Math.max(1, 2 ** Math.ceil(Math.log2(0.5 / layout.zoom)))
   const [front, setFront] = useState('')
-  const [movingCard, setMovingCard] = useState(false)
+  const [action, setAction] = useState<Action | null>(null)
+  const movingCard = action === 'move' || action === 'resize'
+  const [space, setSpace] = useState(false)
+  useEffect(() => {
+    function keyDown(event: globalThis.KeyboardEvent) {
+      if (event.code !== 'Space' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return
+      // Keep Space activation for a focused button unless a pan actually starts.
+      if (!(event.target instanceof Element && event.target.closest('button'))) event.preventDefault()
+      if (!event.repeat) setSpace(true)
+    }
+    function reset(event: Event) {
+      if (event instanceof globalThis.KeyboardEvent && event.code !== 'Space') return
+      setSpace(false)
+      if (event.type === 'blur' || drag.current?.requiresSpace) {
+        drag.current = null
+        setAction(null)
+      }
+    }
+    window.addEventListener('keydown', keyDown)
+    window.addEventListener('keyup', reset)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('keydown', keyDown)
+      window.removeEventListener('keyup', reset)
+      window.removeEventListener('blur', reset)
+    }
+  }, [])
   const cursor = useCanvasGestures(viewport, setLayout, drag)
   const latest = useRef(layout)
   useLayoutEffect(() => { latest.current = layout }, [layout])
@@ -149,13 +177,20 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
     setLayout({ ...layout, left: card.offsetLeft * layout.zoom - 16, top: card.offsetTop * layout.zoom - 16 })
   }
 
-  function start(event: PointerEvent, action: 'move' | 'resize' | 'pan', card = '') {
-    if (event.button !== 0 || !event.isPrimary) return
-    if (action === 'pan' && (event.pointerType === 'touch' || (event.target as Element).closest('article'))) return
+  function start(event: PointerEvent, action: Action, card = '') {
+    if (!event.isPrimary || drag.current) return
+    if (action === 'pan') {
+      if (event.pointerType === 'touch' || !(event.button === 1 || (space && event.button === 0))) return
+      event.stopPropagation()
+      if (event.button === 0 && document.activeElement instanceof HTMLButtonElement) {
+        viewport.current?.focus({ preventScroll: true })
+      }
+    } else if (event.button !== 0) return
+    event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    if (action !== 'pan') setMovingCard(true)
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, action, card, start: layout }
-    setFront(card)
+    setAction(action)
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, action, card, start: layout,
+      requiresSpace: action === 'pan' && event.button === 0 }
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -207,7 +242,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
       <button className="icon-button" aria-label="배치 초기화" title="배치 초기화"
         onClick={() => updateLayout(initialLayout(cards, viewport.current!.clientWidth))}><RotateCcw size={15} /></button>
     </div>
-    <div className="md-canvas-viewport" tabIndex={0} ref={viewport} style={{
+    <div className="md-canvas-viewport" data-space={space || undefined} data-drag={action} tabIndex={0} ref={viewport} style={{
       backgroundSize: `${gridSize}px ${gridSize}px`,
       backgroundPosition: `${-layout.left - gridSize / 2}px ${-layout.top - gridSize / 2}px`
     }}
@@ -227,8 +262,14 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
         event.preventDefault()
         setLayout({ ...layout, left: layout.left + dx, top: layout.top + dy })
       }}
-      onPointerDown={(event) => start(event, 'pan')} onPointerMove={move}
-      onLostPointerCapture={() => { drag.current = null; setMovingCard(false) }}>
+      onPointerDownCapture={(event) => start(event, 'pan')} onPointerMove={move}
+      onDragStartCapture={(event) => event.preventDefault()}
+      onAuxClickCapture={(event) => { if (event.button === 1) event.preventDefault() }}
+      onLostPointerCapture={(event) => {
+        if (drag.current && drag.current.id !== event.pointerId) return
+        drag.current = null
+        setAction(null)
+      }}>
       {!cards.length && <p className="md-canvas-empty">표시할 내용이 없습니다.</p>}
       <div className="md-canvas-stage" style={{ transform: `translate(${-layout.left}px, ${-layout.top}px) scale(${layout.zoom})` }}>
         {cards.map((card) => {
