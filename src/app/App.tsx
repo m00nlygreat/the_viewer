@@ -1526,14 +1526,14 @@ export function App() {
     setCanvasId(null)
     setMode(mode)
   }
-  const markdownContext: Omit<MarkdownReferenceContext, 'ownerText'> | undefined = activeDocument?.folderRef ? {
-    services: markdownReferenceServices,
+  const markdownContext: Omit<MarkdownReferenceContext, 'ownerText'> | undefined = activeDocument?.format === 'md' ? {
+    services: activeDocument.folderRef ? markdownReferenceServices : null,
     referenceState: markdownReferenceState.current,
     instanceId: activeDocument.id,
-    folderId: activeDocument.folderRef.folderId,
+    folderId: activeDocument.folderRef?.folderId ?? null,
     generation: folderWorkspace.generation,
-    ownerPath: activeDocument.folderRef.path,
-    ancestors: [{ folderId: activeDocument.folderRef.folderId, path: activeDocument.folderRef.path, fragment: '' }],
+    ownerPath: activeDocument.folderRef?.path ?? activeDocument.name,
+    ancestors: [{ folderId: activeDocument.folderRef?.folderId ?? '', path: activeDocument.folderRef?.path ?? activeDocument.name, fragment: '' }],
     depth: 0
   } : undefined
   const renderActiveDocument = (document: ViewerDocument) => {

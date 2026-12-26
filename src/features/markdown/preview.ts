@@ -9,7 +9,7 @@ import { MarkdownCodeBlockState, type MarkdownCodeBlockContext } from './codeBlo
 import { MarkdownCodeBlockWidget } from './CodeBlockWidget'
 import { MarkdownTableState } from './tableState'
 import { MarkdownTableWidget } from './TableWidget'
-import { collectMarkdownReferences, type MarkdownReference } from '../../domain/markdownReferences'
+import { collectMarkdownReferences, isMarkdownEmbed, type MarkdownReference } from '../../domain/markdownReferences'
 import { parseLocalReference } from '../../domain/folderPaths'
 import { LocalReferenceWidget } from './LocalReferenceWidget'
 import { markdownReferenceKey, type MarkdownReferenceContext } from './localReferenceState'
@@ -26,6 +26,7 @@ interface MarkdownDocumentAnalysis {
   renderableLocalReferences: MarkdownReference[]
   localReferencesByLine: Map<number, MarkdownReference[]>
   localReferenceRanges: Set<string>
+  embedRanges: Set<string>
   tableRanges: Array<{ from: number; to: number }>
 }
 const markdownAnalysisByDocument = new WeakMap<object, MarkdownDocumentAnalysis>()
@@ -57,6 +58,7 @@ function markdownDocumentAnalysis(state: EditorState): MarkdownDocumentAnalysis 
   }
   const analysis: MarkdownDocumentAnalysis = {
     tree, complete: completeTree !== null, frontmatter, references, localReferences, renderableLocalReferences, localReferencesByLine,
+    embedRanges: new Set(localReferences.filter(isMarkdownEmbed).map((item) => `${item.from}:${item.to}`)),
     localReferenceRanges: new Set(localReferences.map((reference) => `${reference.from}:${reference.to}`)), tableRanges
   }
   if (analysis.complete) markdownAnalysisByDocument.set(key, analysis)
@@ -203,7 +205,7 @@ export function buildMarkdownPreviewDecorations(
   const lineClasses = new Map<number, Set<string>>()
   const decorations: Range<Decoration>[] = []
   const hidden = new Set<string>()
-  const localReferenceRanges = contextRef?.current?.folderId ? analysis.localReferenceRanges : noMarkdownReferenceRanges
+  const localReferenceRanges = contextRef?.current?.services ? analysis.localReferenceRanges : contextRef?.current ? analysis.embedRanges : noMarkdownReferenceRanges
   const widgetRanges: Array<{ from: number; to: number }> = []
   if (codeBlocksAreWidgets) for (const block of blocks) walkMarkdownTree(block, (node) => {
     if (node.name === 'FencedCode' && !overlapsFrontmatter(node, frontmatter)) widgetRanges.push({ from: markdownCodeBlockFrom(state, node.from), to: node.to })
@@ -412,11 +414,12 @@ function buildLocalReferenceDecorations(
   analysis = markdownDocumentAnalysis(state)
 ): DecorationSet {
   const context = contextRef.current
-  if (!context?.folderId || !context.services) return Decoration.set([], true)
+  if (!context) return Decoration.set([], true)
   const active = state.doc.lineAt(state.selection.main.head)
   const ranges: Range<Decoration>[] = []
   context.referenceState.retain(context.instanceId, new Set(analysis.localReferences.map((reference) => markdownReferenceKey(context.instanceId, reference))))
   for (const reference of analysis.renderableLocalReferences) {
+    if (!context.services && !isMarkdownEmbed(reference)) continue
     if (editorIsFocused && reference.from < active.to && reference.to > active.from) continue
     ranges.push(localReferenceDecoration(reference, contextRef))
   }
@@ -435,8 +438,9 @@ function localReferenceDecorationsForLine(
   skipLine?: { from: number; to: number }
 ): Range<Decoration>[] {
   const context = contextRef.current
-  if (!context?.folderId || !context.services) return []
+  if (!context) return []
   return (analysis.localReferencesByLine.get(lineNumber) ?? [])
+    .filter((reference) => context.services || isMarkdownEmbed(reference))
     .filter((reference) => !(skipLine && reference.from < skipLine.to && reference.to > skipLine.from))
     .map((reference) => localReferenceDecoration(reference, contextRef))
 }

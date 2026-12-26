@@ -20,9 +20,9 @@ import type { MarkdownTableModel } from '../../domain/formats/markdownTable'
 import { createGridTheme, GRID_BASE_FONT_STYLE, GRID_FONT_FAMILY, GRID_HEADER_FONT_STYLE } from '../gridTheme'
 import { applyGridCellUpdates } from '../gridModel'
 import { GridStructureToolbar } from '../GridStructureToolbar'
-import { collectMarkdownReferences, prepareObsidianReferences, type MarkdownReference } from '../../domain/markdownReferences'
+import { collectMarkdownReferences, isMarkdownEmbed, prepareObsidianReferences, type MarkdownReference } from '../../domain/markdownReferences'
 import { LocalReferenceWidgetView } from './LocalReferenceWidget'
-import { createRoot, type Root } from 'react-dom/client'
+import { renderWidgetRoot, unmountWidgetRoot } from '../../components/reactWidgetRoot'
 
 interface Props { table: MarkdownTableState }
 
@@ -100,39 +100,37 @@ function RenderedMarkdownTable({ table }: Props) {
   useEffect(() => {
     const host = content.current
     const context = snapshot.context
-    if (!host || !context?.folderId || !context.services) return
+    if (!host || !context) return
     const sourceReferences = collectMarkdownReferences(snapshot.source)
     const references = sourceReferences.map((reference) => ({ ...reference, from: reference.from + snapshot.from, to: reference.to + snapshot.from }))
-    const mounted: Root[] = []
+    const mounted: HTMLElement[] = []
     const used = new Set<number>()
     for (const link of Array.from(host.querySelectorAll('a[href]'))) {
       const href = link.getAttribute('href') ?? ''
       if (/^https?:/iu.test(markdownLinkAttributes(href)?.href ?? '')) continue
       const tokenReference = rendered.byToken.get(href)
-      const index = tokenReference ? sourceReferences.indexOf(tokenReference) : references.findIndex((reference, candidate) => !used.has(candidate) && sameReferenceTarget(reference.target, href) && (reference.kind === 'link' || reference.kind === 'obsidian-link'))
-      if (index < 0) { link.replaceWith(document.createTextNode(link.textContent ?? href)); continue }
+      const index = tokenReference ? sourceReferences.findIndex((item) => item.from === tokenReference.from && item.to === tokenReference.to) : references.findIndex((reference, candidate) => !used.has(candidate) && sameReferenceTarget(reference.target, href) && (reference.kind === 'link' || reference.kind === 'obsidian-link'))
+      if (!context.services || index < 0) { link.replaceWith(document.createTextNode(link.textContent ?? href)); continue }
       used.add(index)
       const placeholder = document.createElement('span')
       placeholder.className = 'markdown-preview-reference'
       link.replaceWith(placeholder)
-      const root = createRoot(placeholder)
-      root.render(<LocalReferenceWidgetView reference={references[index]!} context={context} />)
-      mounted.push(root)
+      renderWidgetRoot(placeholder, <LocalReferenceWidgetView reference={references[index]!} context={context} />)
+      mounted.push(placeholder)
     }
     for (const image of Array.from(host.querySelectorAll('.blocked-image[data-image-target]'))) {
       const target = image.getAttribute('data-image-target') ?? ''
       const tokenReference = rendered.byToken.get(target)
-      const index = tokenReference ? sourceReferences.indexOf(tokenReference) : references.findIndex((reference, candidate) => !used.has(candidate) && sameReferenceTarget(reference.target, target) && (reference.kind === 'image' || reference.kind === 'obsidian-embed'))
-      if (index < 0) continue
+      const index = tokenReference ? sourceReferences.findIndex((item) => item.from === tokenReference.from && item.to === tokenReference.to) : references.findIndex((reference, candidate) => !used.has(candidate) && sameReferenceTarget(reference.target, target) && (reference.kind === 'image' || reference.kind === 'obsidian-embed'))
+      if (index < 0 || (!context.services && !isMarkdownEmbed(references[index]!))) continue
       used.add(index)
       const placeholder = document.createElement('span')
       placeholder.className = 'markdown-preview-reference'
       image.replaceWith(placeholder)
-      const root = createRoot(placeholder)
-      root.render(<LocalReferenceWidgetView reference={references[index]!} context={context} />)
-      mounted.push(root)
+      renderWidgetRoot(placeholder, <LocalReferenceWidgetView reference={references[index]!} context={context} />)
+      mounted.push(placeholder)
     }
-    return () => { for (const root of mounted) root.unmount() }
+    return () => { for (const element of mounted) unmountWidgetRoot(element) }
   }, [rendered.byToken, snapshot.context, snapshot.from, snapshot.source])
 
   return <section className="cm-md-table-preview" onDoubleClick={() => table.setEditing(true)}>

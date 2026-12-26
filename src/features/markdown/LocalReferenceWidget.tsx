@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorSelection } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { Download, ExternalLink, FileText } from 'lucide-react'
 import { markdownLinkAttributes } from '../../domain/markdown'
-import { selectMarkdownFragment, type MarkdownReference } from '../../domain/markdownReferences'
-import { getFormat } from '../../domain/fileFormats'
+import { isMarkdownEmbed as targetsMarkdown, selectMarkdownFragment, type MarkdownReference } from '../../domain/markdownReferences'
 import type { MarkdownReferenceContext, MarkdownReferenceResolution } from './localReferenceState'
 import { MarkdownPreview } from './MarkdownPreview'
 import { renderWidgetRoot, unmountWidgetRoot } from '../../components/reactWidgetRoot'
@@ -45,12 +44,17 @@ export class LocalReferenceWidget extends WidgetType {
 }
 
 export function LocalReferenceWidgetView({ reference, context, onMeasure, onEditSource }: Props) {
-  const [resolution, setResolution] = useState<MarkdownReferenceResolution | null>(null)
+  const [resolved, setResolution] = useState<MarkdownReferenceResolution | null>(null)
   const occurrenceKey = markdownReferenceKey(context.instanceId, reference)
   const isEmbed = reference.kind === 'image' || reference.kind === 'obsidian-embed'
   const isFileLink = reference.kind === 'link' || reference.kind === 'obsidian-link'
-  const targetPath = reference.target.split(/[?#]/u, 1)[0] ?? reference.target
-  const isMarkdownEmbed = isEmbed && (resolution?.status === 'markdown' || getFormat(targetPath) === 'md')
+  const target = reference.fragment ? reference.target + '#' + encodeURIComponent(reference.fragment) : reference.target
+  const resolution = useMemo<MarkdownReferenceResolution | null>(() => {
+    if (context.services || !isEmbed || !target.startsWith('#')) return resolved
+    return { status: 'markdown', path: context.ownerPath, text: context.ownerText, revision: 0, fragment: target.slice(1) }
+  }, [context.services, context.ownerPath, context.ownerText, isEmbed, target, resolved])
+  const documentEmbed = targetsMarkdown(reference)
+  const isMarkdownEmbed = isEmbed && (resolution?.status === 'markdown' || documentEmbed)
   const embedFileName = markdownEmbedFileName(reference, resolution)
   const [expanded, setExpanded] = useState(() => context.referenceState.isExpanded(occurrenceKey, isEmbed))
   const [openRequested, setOpenRequested] = useState(false)
@@ -58,10 +62,10 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   const previousExpanded = useRef(expanded)
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
-  const preload = isEmbed && getFormat(targetPath) !== 'md'
+  const preload = isEmbed && !documentEmbed
   const syntax = reference.kind.startsWith('obsidian') ? 'obsidian' : 'markdown'
   const label = reference.label || reference.target
-  const cycle = resolution?.status === 'markdown' && Boolean(context.folderId) && context.ancestors.some((item) => item.folderId === context.folderId && item.path === resolution.path && item.fragment === (resolution.fragment ?? ''))
+  const cycle = resolution?.status === 'markdown' && context.ancestors.some((item) => item.folderId === (context.folderId ?? '') && item.path === resolution.path && item.fragment === (resolution.fragment ?? ''))
   const resolutionPath = resolution && 'path' in resolution ? resolution.path : ''
 
   useEffect(() => {
@@ -69,7 +73,7 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
     const services = context.services
     if (!shouldResolve || !services) return
     const controller = new AbortController()
-    void services.resolveReference(context.ownerPath, context.ownerText, reference.target, syntax, context.generation, controller.signal).then((result) => {
+    void services.resolveReference(context.ownerPath, context.ownerText, target, syntax, context.generation, controller.signal).then((result) => {
       if (!controller.signal.aborted) {
         setResolution(result)
         if (openRequested) {
@@ -85,7 +89,7 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
       }
     })
     return () => controller.abort()
-  }, [context.generation, context.ownerPath, context.ownerText, context.services, expanded, onMeasure, openRequested, preload, reference.target, syntax])
+  }, [context.generation, context.ownerPath, context.ownerText, context.services, expanded, onMeasure, openRequested, preload, target, syntax])
 
   useEffect(() => {
     let resolvedPath: string | null = null
@@ -95,12 +99,12 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
     const unsubscribe = context.services.subscribeDocument(context.folderId, resolvedPath, () => {
       controller?.abort()
       controller = new AbortController()
-      void context.services!.resolveReference(context.ownerPath, context.ownerText, reference.target, syntax, context.generation, controller.signal).then((latest) => {
+      void context.services!.resolveReference(context.ownerPath, context.ownerText, target, syntax, context.generation, controller.signal).then((latest) => {
         if (!controller?.signal.aborted) { setResolution(latest); onMeasure?.() }
       }).catch(() => undefined)
     })
     return () => { unsubscribe(); controller?.abort() }
-  }, [context.folderId, context.generation, context.ownerPath, context.ownerText, context.services, onMeasure, reference.target, resolution, resolutionPath, resolution?.status, syntax])
+  }, [context.folderId, context.generation, context.ownerPath, context.ownerText, context.services, onMeasure, target, resolution, resolutionPath, resolution?.status, syntax])
 
   useEffect(() => {
     if (resolution?.status !== 'image' || !preload || !context.services) return
@@ -164,6 +168,7 @@ export function LocalReferenceWidgetView({ reference, context, onMeasure, onEdit
   let body: React.ReactNode
   if (cycle) body = <p className="local-reference-message">순환 임베드입니다: {reference.target}</p>
   else if (context.depth >= 8) body = <p className="local-reference-message">임베드 깊이 제한에 도달했습니다.</p>
+  else if (!resolution && !context.services) body = <p className="local-reference-message">임베드된 문서를 보려면 ‘폴더 열기’로 두 파일이 있는 폴더를 여세요.</p>
   else if (!resolution) body = <p className="local-reference-message" role="status">참조를 읽고 있습니다…</p>
   else if (resolution.status === 'error') body = <div className="local-reference-message" role="alert">{resolution.message}{resolution.choices?.map((path) => <button key={path} type="button" onClick={() => context.services?.openFile(path)}>{path}</button>)}</div>
   else if (resolution.status === 'markdown') {

@@ -1,3 +1,4 @@
+import { parseLocalReference } from './folderPaths'
 import { markdownLanguage } from '@codemirror/lang-markdown'
 import { detectMarkdownFrontmatter } from './formats/markdownFrontmatter'
 
@@ -77,15 +78,27 @@ export function collectMarkdownReferences(source: string, definitions = collectD
   return result.sort((left, right) => left.from - right.from || left.to - right.to)
 }
 
-export function prepareObsidianReferences(source: string): PreparedObsidianReferences {
-  const references = collectMarkdownReferences(source).filter((item) => item.kind.startsWith('obsidian'))
+export function isMarkdownEmbed(reference: Pick<MarkdownReference, 'kind' | 'target' | 'fragment'>): boolean {
+  if (reference.kind !== 'image' && reference.kind !== 'obsidian-embed') return false
+  const obsidian = reference.kind === 'obsidian-embed'
+  if (obsidian && !reference.target && reference.fragment) return true
+  const parsed = parseLocalReference(reference.target, obsidian ? 'obsidian' : 'markdown')
+  if (parsed.kind === 'same-document') return true
+  if (parsed.kind !== 'local') return false
+  const name = parsed.path.split('/').pop() ?? ''
+  return /\.md$/iu.test(name) || (obsidian && !!name && !name.includes('.'))
+}
+
+export function prepareObsidianReferences(source: string, collected = collectMarkdownReferences(source)): PreparedObsidianReferences {
+  // Preserve source ranges when markdown-it URL-encodes document paths.
+  const references = collected.filter((item) => item.kind.startsWith('obsidian') || isMarkdownEmbed(item))
   const byToken = new Map<string, MarkdownReference>()
   let prepared = source
   for (const [index, reference] of [...references].reverse().entries()) {
     let token = `./__the_viewer_local_ref_${index}__`
     while (source.includes(token)) token = `_${token}`
     const display = (reference.label || reference.target.split('/').pop() || reference.target).replace(/[\\[\]]/gu, '\\$&')
-    const image = reference.kind === 'obsidian-embed'
+    const image = reference.kind === 'obsidian-embed' || reference.kind === 'image'
     prepared = `${prepared.slice(0, reference.from)}${image ? '!' : ''}[${display}](${token})${prepared.slice(reference.to)}`
     byToken.set(token, reference)
   }

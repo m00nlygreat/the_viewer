@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MarkdownReference } from '../src/domain/markdownReferences'
 import { LocalReferenceWidgetView } from '../src/features/markdown/LocalReferenceWidget'
+import { MarkdownPreview } from '../src/features/markdown/MarkdownPreview'
 import { LocalReferenceState, type MarkdownReferenceContext, type MarkdownReferenceServices } from '../src/features/markdown/localReferenceState'
 import { createPreviewReferenceIndex } from '../src/features/markdown/previewReferenceIndex'
 
@@ -42,6 +43,54 @@ afterEach(() => {
 })
 
 describe('Markdown preview reference indexing', () => {
+  async function preview(source: string, services: MarkdownReferenceServices | null) {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const context: MarkdownReferenceContext = {
+      services, referenceState: new LocalReferenceState(), instanceId: 'canvas', folderId: services ? 'folder' : null,
+      generation: 1, ownerPath: 'index.md', ownerText: source, ancestors: [], depth: 0
+    }
+    await act(async () => {
+      root!.render(createElement(MarkdownPreview, { source, context, ancestors: [], depth: 0, definitions: {} }))
+    })
+    return host
+  }
+
+  it('renders Obsidian and Markdown image syntax as collapsible Markdown documents', async () => {
+    const resolve = vi.fn<MarkdownReferenceServices['resolveReference']>(async (_path, _text, target) => ({
+      status: 'markdown', path: '노트.md', text: '# A\n첫 본문\n# B\n둘째 본문', revision: 1,
+      fragment: target.endsWith('#B') ? 'B' : 'A'
+    }))
+    const services = referenceServices(resolve)
+    const element = await preview('![[노트#B]]\n\n![별칭](<하위/한 글.md#A>)\n\n![[노트.md]]', services)
+    expect(resolve.mock.calls.map((call) => call[2])).toEqual(['노트#B', '하위/한 글.md#A', '노트.md'])
+    expect(services.acquireImage).not.toHaveBeenCalled()
+    expect(element.querySelector('.blocked-image')).toBeNull()
+    const embeds = element.querySelectorAll('.local-reference-markdown-embed')
+    expect(embeds).toHaveLength(3)
+    expect(embeds[0]?.textContent).toContain('둘째 본문')
+    expect(embeds[0]?.textContent).not.toContain('첫 본문')
+    expect(embeds[1]?.textContent).toContain('첫 본문')
+    await act(async () => embeds[0]!.querySelector('button')!.click())
+    expect(element.textContent).not.toContain('둘째 본문')
+  })
+
+  it('keeps unavailable notes distinct from images and ignores inline code', async () => {
+    const element = await preview('![[노트]]\n\n![](note.MD)\n\n![[pic.png]]\n\n`![[code]]`', null)
+    expect(element.querySelectorAll('.local-reference-markdown-embed')).toHaveLength(2)
+    expect(element.querySelectorAll('.blocked-image')).toHaveLength(1)
+    expect(element.textContent).toContain('폴더 열기')
+    expect(element.querySelector('code')?.textContent).toBe('![[code]]')
+  })
+
+  it('can embed a section of a standalone file without a folder', async () => {
+    const element = await preview('![[#세부]]\n\n# 세부\n본문\n\n# 다음\n다른 내용', null)
+    const embed = element.querySelector('.local-reference-markdown-embed')
+    expect(embed?.textContent).toContain('본문')
+    expect(embed?.textContent).not.toContain('다른 내용')
+  })
+
   it('matches token references by source range even when parsing produced a new object', () => {
     const references = [reference(0, 'notes/a.md', 'obsidian-link'), reference(10, 'notes/b.md', 'obsidian-link')]
     const index = createPreviewReferenceIndex(references)
