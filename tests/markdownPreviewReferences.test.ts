@@ -81,7 +81,30 @@ describe('Markdown preview reference indexing', () => {
     expect(element.querySelectorAll('.local-reference-markdown-embed')).toHaveLength(2)
     expect(element.querySelectorAll('.blocked-image')).toHaveLength(1)
     expect(element.textContent).toContain('폴더 열기')
+    expect(element.querySelector('.embed-error-path')?.textContent).toBe('노트')
     expect(element.querySelector('code')?.textContent).toBe('![[code]]')
+  })
+
+  it('presents expired image resources inside a collapsible embed with the resolved path', async () => {
+    const services = referenceServices(async () => ({ status: 'image', path: 'assets/그림.png', mimeType: 'image/png' }))
+    services.acquireImage = async () => { throw new DOMException('폴더 자원이 만료되었습니다.', 'AbortError') }
+    const element = await preview('![[그림.png|200]]', services)
+    const embed = element.querySelector('.local-reference-markdown-embed')!
+    expect(embed.querySelector('.local-reference-embed-filename')?.textContent).toBe('그림.png')
+    expect(embed.querySelector('.embed-error-path')?.textContent).toBe('assets/그림.png')
+    expect(embed.querySelector('[role="alert"]')?.textContent).toContain('폴더 자원이 만료되었습니다.')
+    expect(embed.querySelector('img')).toBeNull()
+    await act(async () => embed.querySelector('button')!.click())
+    expect(element.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => element.querySelector('button')!.click())
+    expect(element.querySelector('.embed-error-path')?.textContent).toBe('assets/그림.png')
+  })
+
+  it('keeps the original reference and fragment if a target cannot be resolved', async () => {
+    const services = referenceServices(async () => ({ status: 'error', kind: 'missing', message: '파일을 찾지 못했습니다.' }))
+    const element = await preview('![[자료/회의록.md#일정]]\n\n![그림](../images/missing.png)', services)
+    const paths = element.querySelectorAll('.local-reference-markdown-embed .embed-error-path')
+    expect(Array.from(paths, (path) => path.textContent)).toEqual(['자료/회의록.md#일정', '../images/missing.png'])
   })
 
   it('can embed a section of a standalone file without a folder', async () => {

@@ -83,7 +83,7 @@
 .folder-asset-preview > header > div { display: flex; gap: 4px; }
 .folder-asset-preview > img { max-width: 100%; max-height: calc(100% - 44px); object-fit: contain; align-self: center; margin: auto; }
 .folder-asset-preview > p { align-self: center; margin: auto; color: var(--text-weak); font-size: 13px; }
-.folder-asset-error { color: var(--warning) !important; }
+.folder-asset-preview > .embed-error { width: min(100%, 520px); box-sizing: border-box; align-self: center; margin: auto; }
 .folder-drawer-overlay { position: fixed; inset: 0; z-index: 1100; display: flex; background: rgb(0 0 0 / 48%); }
 .folder-drawer { width: min(360px, 88vw); height: 100%; display: flex; flex-direction: column; padding: 12px; background: var(--sidebar); box-shadow: var(--shadow); }
 .folder-drawer > header { min-height: 38px; display: flex; align-items: center; justify-content: space-between; color: var(--text-strong); }
