@@ -10,7 +10,8 @@ export function createAutoOpenRules(token: string): chrome.declarativeNetRequest
   const condition: chrome.declarativeNetRequest.RuleCondition = {
     regexFilter: '^(https?://.*)$',
     resourceTypes: ['main_frame'],
-    requestMethods: ['get']
+    requestMethods: ['get'],
+    excludedRequestDomains: ['accounts.google.com']
   }
   const redirect = {
     regexSubstitution: `${extensionPage}#auto/${token}/\\0`

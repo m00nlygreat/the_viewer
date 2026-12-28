@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react'
 import { ChevronRight, Copy, GripVertical, Maximize, Minus, MoveHorizontal, Plus, RotateCcw } from 'lucide-react'
-import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
+import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, reorderCards, setCardFrame, fitCanvas, initialLayout, zoomAt, type CanvasCard, type CanvasLayout } from './canvas'
 import { useCanvasGestures } from './useCanvasGestures'
+import { CanvasOrderPanel } from './CanvasOrderPanel'
 import { MarkdownPreview } from './MarkdownPreview'
 import { LocalReferenceState, type MarkdownEmbedTarget, type MarkdownReferenceContext } from './localReferenceState'
 import type { MarkdownDefinitions } from '../../domain/markdown'
@@ -96,6 +97,10 @@ interface ScopeProps {
 function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmbed, onCopy, scope }: ScopeProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [layout, updateLayout] = useState(() => layouts.get(scope) ?? initialLayout(cards, window.innerWidth))
+  const ordered = useMemo(() => {
+    const byId = new Map(cards.map(card => [card.id, card]))
+    return layout.order.map(id => byId.get(id)!)
+  }, [cards, layout.order])
   const fitting = layout.fit
   const setLayout = useCallback((next: SetStateAction<CanvasLayout>) => {
     updateLayout((old) => applyCanvasInteraction(old, typeof next === 'function' ? next(old) : next))
@@ -170,9 +175,9 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
 
   function reveal(index: number) {
     const element = viewport.current!
-    const card = element.querySelectorAll<HTMLElement>('.md-canvas-stage > article')[index]
+    const card = element.querySelectorAll<HTMLElement>('.md-canvas-stage > article')[cards.indexOf(ordered[index]!)]
     if (!card) return
-    setFront(cards[index]!.id)
+    setFront(ordered[index]!.id)
     card.querySelector('button')?.focus({ preventScroll: true })
     setLayout({ ...layout, left: card.offsetLeft * layout.zoom - 16, top: card.offsetTop * layout.zoom - 16 })
   }
@@ -204,7 +209,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
       return
     }
     const frame = changeFrame(start.frames[card]!, action, dx, dy, start.zoom)
-    setLayout({ ...start, frames: { ...start.frames, [card]: frame } })
+    setLayout(old => setCardFrame(old, card, frame))
   }
 
   function nudge(event: KeyboardEvent, card: string, action: 'move' | 'resize') {
@@ -214,7 +219,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
     event.preventDefault()
     setFront(card)
     const frame = changeFrame(layout.frames[card]!, action, dx, dy, 1)
-    setLayout({ ...layout, frames: { ...layout.frames, [card]: frame } })
+    setLayout(old => setCardFrame(old, card, frame))
   }
 
   return <>
@@ -227,7 +232,7 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
       </nav>
       {cards.length > 1 && <select aria-label="카드로 이동" value="" onChange={(event) => reveal(Number(event.target.value))}>
         <option value="" disabled>카드 {cards.length}개</option>
-        {cards.map((card, index) => <option key={card.id} value={index}>{index + 1}. {card.title}</option>)}
+        {ordered.map((card, index) => <option key={card.id} value={index}>{index + 1}. {card.title}</option>)}
       </select>}
       <button className="icon-button" aria-label="축소" disabled={layout.zoom <= 0.25} onClick={() => zoom(1 / 1.2)}><Minus size={15} /></button>
       <button className="md-canvas-scale" title="100%로 보기" onClick={() => zoom(1 / layout.zoom)}>{Math.round(layout.zoom * 100)}%</button>
@@ -240,64 +245,68 @@ function CanvasScope({ cards, context, definitions, path, onNavigate, onEnterEmb
         <MoveHorizontal size={15} /><Maximize size={15} />
       </button>
       <button className="icon-button" aria-label="배치 초기화" title="배치 초기화"
-        onClick={() => updateLayout(initialLayout(cards, viewport.current!.clientWidth))}><RotateCcw size={15} /></button>
+        onClick={() => updateLayout(initialLayout(ordered, viewport.current!.clientWidth))}><RotateCcw size={15} /></button>
     </div>
-    <div className="md-canvas-viewport" data-space={space || undefined} data-drag={action} tabIndex={0} ref={viewport} style={{
-      backgroundSize: `${gridSize}px ${gridSize}px`,
-      backgroundPosition: `${-layout.left - gridSize / 2}px ${-layout.top - gridSize / 2}px`
-    }}
-      onFocus={(event) => {
-        if (event.target === event.currentTarget || !event.target.matches(':focus-visible')) return
-        const bounds = event.currentTarget.getBoundingClientRect()
-        const target = event.target.getBoundingClientRect()
-        const dx = target.right < bounds.left || target.left > bounds.right ? target.left - bounds.left - 16 : 0
-        const dy = target.bottom < bounds.top || target.top > bounds.bottom ? target.top - bounds.top - 16 : 0
-        if (dx || dy) setLayout((old) => ({ ...old, left: old.left + dx, top: old.top + dy }))
+    <div className="md-canvas-body">
+      <div className="md-canvas-viewport" data-space={space || undefined} data-drag={action} tabIndex={0} ref={viewport} style={{
+        backgroundSize: `${gridSize}px ${gridSize}px`,
+        backgroundPosition: `${-layout.left - gridSize / 2}px ${-layout.top - gridSize / 2}px`
       }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        const dx = event.key === 'ArrowLeft' ? -48 : event.key === 'ArrowRight' ? 48 : 0
-        const dy = event.key === 'ArrowUp' ? -48 : event.key === 'ArrowDown' ? 48 : 0
-        if (!dx && !dy) return
-        event.preventDefault()
-        setLayout({ ...layout, left: layout.left + dx, top: layout.top + dy })
-      }}
-      onPointerDownCapture={(event) => start(event, 'pan')} onPointerMove={move}
-      onDragStartCapture={(event) => event.preventDefault()}
-      onAuxClickCapture={(event) => { if (event.button === 1) event.preventDefault() }}
-      onLostPointerCapture={(event) => {
-        if (drag.current && drag.current.id !== event.pointerId) return
-        drag.current = null
-        setAction(null)
-      }}>
-      {!cards.length && <p className="md-canvas-empty">표시할 내용이 없습니다.</p>}
-      <div className="md-canvas-stage" style={{ transform: `translate(${-layout.left}px, ${-layout.top}px) scale(${layout.zoom})` }}>
-        {cards.map((card) => {
-          const frame = layout.frames[card.id]!
-          return <article key={card.id} data-enterable={card.children ? true : undefined} aria-label={card.title} onPointerDown={() => setFront(card.id)}
-            onClick={(event) => {
-              if (!card.children || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
-              if ((event.target as Element).closest('.markdown-preview-reference, .blocked-image, a, button:not(.md-canvas-grip), input, select, textarea, [role="button"]')) return
-              onNavigate([...path, card])
-            }}
-            style={{ left: frame.x, top: frame.y, width: frame.width, zIndex: front === card.id ? 1 : 0 }}>
-            <header>
-              <button className="md-canvas-grip" aria-label={card.title + ' 이동'} title="드래그 또는 방향키로 이동"
-                onPointerDown={(event) => { if (!card.children || !(event.ctrlKey || event.metaKey)) start(event, 'move', card.id) }} onKeyDown={(event) => nudge(event, card.id, 'move')}>
-                <GripVertical size={15} /><span>{card.title}</span>
-              </button>
-              <button className="md-canvas-copy" aria-label={card.title + ' 마크다운 복사'} title="마크다운 복사"
-                onClick={() => onCopy(card.source)}><Copy size={14} /></button>
-              {card.children && <button className="md-canvas-enter" aria-label={card.title + ' 하위 보기'} title="하위 보기 (Ctrl/Cmd + 클릭)"
-                onClick={() => onNavigate([...path, card])}><ChevronRight size={17} /></button>}
-            </header>
-            <MarkdownPreview source={card.source} definitions={card.id === 'yaml' ? undefined : definitions} onEnterEmbed={onEnterEmbed}
-              context={{ ...context, instanceId: context.instanceId + '/' + card.id }} ancestors={context.ancestors} depth={context.depth} />
-            <button className="md-canvas-resize" aria-label={card.title + ' 폭 조절'} title="드래그 또는 좌우 방향키로 폭 조절"
-              onPointerDown={(event) => start(event, 'resize', card.id)} onKeyDown={(event) => nudge(event, card.id, 'resize')} />
-          </article>
-        })}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget || !event.target.matches(':focus-visible')) return
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const target = event.target.getBoundingClientRect()
+          const dx = target.right < bounds.left || target.left > bounds.right ? target.left - bounds.left - 16 : 0
+          const dy = target.bottom < bounds.top || target.top > bounds.bottom ? target.top - bounds.top - 16 : 0
+          if (dx || dy) setLayout((old) => ({ ...old, left: old.left + dx, top: old.top + dy }))
+        }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return
+          const dx = event.key === 'ArrowLeft' ? -48 : event.key === 'ArrowRight' ? 48 : 0
+          const dy = event.key === 'ArrowUp' ? -48 : event.key === 'ArrowDown' ? 48 : 0
+          if (!dx && !dy) return
+          event.preventDefault()
+          setLayout({ ...layout, left: layout.left + dx, top: layout.top + dy })
+        }}
+        onPointerDownCapture={(event) => start(event, 'pan')} onPointerMove={move}
+        onDragStartCapture={(event) => event.preventDefault()}
+        onAuxClickCapture={(event) => { if (event.button === 1) event.preventDefault() }}
+        onLostPointerCapture={(event) => {
+          if (drag.current && drag.current.id !== event.pointerId) return
+          drag.current = null
+          setAction(null)
+        }}>
+        {!cards.length && <p className="md-canvas-empty">표시할 내용이 없습니다.</p>}
+        <div className="md-canvas-stage" style={{ transform: `translate(${-layout.left}px, ${-layout.top}px) scale(${layout.zoom})` }}>
+          {cards.map((card) => {
+            const frame = layout.frames[card.id]!
+            return <article key={card.id} data-enterable={card.children ? true : undefined} aria-label={card.title} onPointerDown={() => setFront(card.id)}
+              onClick={(event) => {
+                if (!card.children || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
+                if ((event.target as Element).closest('.markdown-preview-reference, .blocked-image, a, button:not(.md-canvas-grip), input, select, textarea, [role="button"]')) return
+                onNavigate([...path, card])
+              }}
+              style={{ left: frame.x, top: frame.y, width: frame.width, zIndex: front === card.id ? 1 : 0 }}>
+              <header>
+                <button className="md-canvas-grip" aria-label={card.title + ' 이동'} title="드래그 또는 방향키로 이동"
+                  onPointerDown={(event) => { if (!card.children || !(event.ctrlKey || event.metaKey)) start(event, 'move', card.id) }} onKeyDown={(event) => nudge(event, card.id, 'move')}>
+                  <GripVertical size={15} /><span>{card.title}</span>
+                </button>
+                <button className="md-canvas-copy" aria-label={card.title + ' 마크다운 복사'} title="마크다운 복사"
+                  onClick={() => onCopy(card.source)}><Copy size={14} /></button>
+                {card.children && <button className="md-canvas-enter" aria-label={card.title + ' 하위 보기'} title="하위 보기 (Ctrl/Cmd + 클릭)"
+                  onClick={() => onNavigate([...path, card])}><ChevronRight size={17} /></button>}
+              </header>
+              <MarkdownPreview source={card.source} definitions={card.id === 'yaml' ? undefined : definitions} onEnterEmbed={onEnterEmbed}
+                context={{ ...context, instanceId: context.instanceId + '/' + card.id }} ancestors={context.ancestors} depth={context.depth} />
+              <button className="md-canvas-resize" aria-label={card.title + ' 폭 조절'} title="드래그 또는 좌우 방향키로 폭 조절"
+                onPointerDown={(event) => start(event, 'resize', card.id)} onKeyDown={(event) => nudge(event, card.id, 'resize')} />
+            </article>
+          })}
+        </div>
       </div>
+      {cards.length > 1 && <CanvasOrderPanel cards={ordered} onReveal={reveal}
+        onMove={(from, to) => updateLayout(old => reorderCards(old, from, to))} />}
     </div>
   </>
 }

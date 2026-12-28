@@ -44,6 +44,8 @@ export function buildMarkdownCanvas(source: string) {
 export interface Frame { x: number; y: number; width: number }
 export type CanvasFit = 'width' | 'all'
 export interface CanvasLayout {
+  order: string[]
+  defaultArrangement: boolean
   frames: Record<string, Frame>
   fit: CanvasFit | null
   /** World Y at the upper reading margin after a vertical pan in width mode. */
@@ -56,7 +58,7 @@ export interface CanvasLayout {
 export function initialLayout(cards: CanvasCard[], viewportWidth: number): CanvasLayout {
   const width = Math.max(240, Math.min(380, viewportWidth - 40))
   const frames = Object.fromEntries(cards.map((card, index) => [card.id, { x: 20 + index * (width + 24), y: 20, width }]))
-  return { frames, fit: 'width', zoom: 1, left: 0, top: 0 }
+  return { order: cards.map(card => card.id), defaultArrangement: true, frames, fit: 'width', zoom: 1, left: 0, top: 0 }
 }
 
 const fitMargin = 20
@@ -109,4 +111,21 @@ export function zoomAt(layout: CanvasLayout, scale: number, x: number, y: number
   }
   const ratio = zoom / layout.zoom
   return { ...layout, zoom, left: (layout.left + x) * ratio - nextX, top: (layout.top + y) * ratio - nextY }
+}
+
+export function setCardFrame(layout: CanvasLayout, id: string, frame: Frame): CanvasLayout {
+  const old = layout.frames[id]!
+  if (old.x === frame.x && old.y === frame.y && old.width === frame.width) return layout
+  return { ...layout, defaultArrangement: false, frames: { ...layout.frames, [id]: frame } }
+}
+
+export function reorderCards(layout: CanvasLayout, from: number, to: number): CanvasLayout {
+  const order = [...layout.order]
+  if (from === to || !order[from] || !order[to]) return layout
+  order.splice(to, 0, ...order.splice(from, 1))
+  if (!layout.defaultArrangement) return { ...layout, order }
+
+  // In the default row each position has a fixed slot, independent of card identity.
+  const frames = Object.fromEntries(order.map((id, index) => [id, layout.frames[layout.order[index]!]!]))
+  return { ...layout, order, frames }
 }

@@ -1,8 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, fitCanvas, initialLayout, zoomAt } from '../src/features/markdown/canvas'
+import { applyCanvasInteraction, buildMarkdownCanvas, changeFrame, reorderCards, setCardFrame, fitCanvas, initialLayout, zoomAt } from '../src/features/markdown/canvas'
 import { renderMarkdownMarkup } from '../src/domain/markdown'
 
 describe('read-only markdown canvas', () => {
+  it('keeps the default row in sync with panel order across zoom and repeated moves', () => {
+    const { cards } = buildMarkdownCanvas('# A\n# B\n# C')
+    const start = initialLayout(cards, 800)
+    const layout = applyCanvasInteraction(start, zoomAt(start, 2, 100, 100))
+    const [a, b, c] = layout.order
+    const moved = reorderCards(layout, 0, 2)
+    expect(moved.order).toEqual([b, c, a])
+    expect(moved.order.map(id => moved.frames[id]!.x)).toEqual([20, 424, 828])
+    expect(reorderCards(moved, 2, 0)).toEqual(layout)
+  })
+
+  it.each(['move', 'resize'] as const)('keeps frames fixed after manual %s until reset', action => {
+    const { cards } = buildMarkdownCanvas('# A\n# B\n# C')
+    const start = initialLayout(cards, 800)
+    const id = start.order[0]!
+    const frame = start.frames[id]!
+    expect(setCardFrame(start, id, { ...frame })).toBe(start)
+    const manual = setCardFrame(start, id, changeFrame(frame, action, 900, 50, 1))
+    expect(manual.order).toEqual(start.order)
+    const moved = reorderCards(manual, 0, 2)
+    expect(moved.frames).toBe(manual.frames)
+    expect(moved.order[2]).toBe(id)
+    const reset = initialLayout(moved.order.map(key => cards.find(card => card.id === key)!), 800)
+    expect(reset.frames[id]!.x).toBe(828)
+    expect(reorderCards(reset, 2, 0)).toEqual(start)
+  })
+
   it('projects parent and child ranges without dropping introductory text', () => {
     const { cards } = buildMarkdownCanvas('회의 기록\n# 기획\n초안\n## 일정\n금요일\n## 담당\n팀\n# 배포\n공개')
     expect(cards.map((card) => card.title)).toEqual(['도입부', '기획', '배포'])
